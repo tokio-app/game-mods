@@ -66,7 +66,7 @@ A `commandLine` that starts with `enableencryption` comes from a Tokio that does
 ## Limits
 
 - Tokio keeps at most 50 commands in flight and fails a command that gets no answer in 10 seconds. The mod answers every request.
-- Viewer text reaches commands cleaned by Tokio (no quotes, backslashes, brackets, braces, `§` or `@`), so it can't break out of a name.
+- Viewer text reaches commands cleaned by Tokio (no quotes, backslashes, brackets, braces, `§`, `@`, `*` or control characters, with line breaks turned into spaces), so it can't break out of a name.
 
 ## Closing
 
