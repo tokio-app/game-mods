@@ -32,8 +32,8 @@ internal static class Balls
     {
         var service = Services.Get<BallService>();
         if (service == null) return Services.NotInGame<BallService>();
-        // Golden balls are the game's event's: their look and value come from its rain
-        if (kind == Kind.Golden && SeasonalBallRain.Current == null)
+        // Golden balls are the game's event's: their look and value come from its rain, only during a run of it
+        if (kind == Kind.Golden && (!SeasonalEvent.IsEventRun || SeasonalBallRain.Current == null))
             return Reply.Fail(Codes.NotNow, "No golden balls outside the game's event");
         if (service.Pointer != _service)
         {

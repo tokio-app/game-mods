@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Tokio.Mods;
+using TwoPixels.BackroomCleaner;
 using TwoPixels.BackroomCleaner.Twitch;
 using UnityEngine;
 
@@ -34,6 +35,18 @@ internal static class Effects
             ["noise"] = (TwitchActionType.Noise, true),
         };
 
+    // The holiday event's own, which need a run of it: outside one the game's queue drops them, and run
+    // anyway the gold turn crashed the game in a room where the event's ball rain was set up but not running
+    private static readonly HashSet<TwitchActionType> Holiday = new()
+    {
+        TwitchActionType.GingerbreadSwarm,
+        TwitchActionType.GiftDrop,
+        TwitchActionType.GoldTurn,
+        TwitchActionType.Elf,
+        TwitchActionType.ScareElf,
+        TwitchActionType.FakeClosing,
+    };
+
     // Ours, when the game has no Twitch host to run its own, set up by Plugin
     internal static MonoBehaviour? Host;
     private static TwitchEffects? _own;
@@ -43,6 +56,8 @@ internal static class Effects
         var (action, takesAmount) = Catalog[request.Action];
         var effects = Instance();
         if (effects == null) return Reply.Fail(Codes.NotNow, "The game's viewer effects aren't loaded");
+        if (Holiday.Contains(action) && !SeasonalEvent.IsEventRun)
+            return Reply.Fail(Codes.NotNow, "Only in a run of the game's holiday event");
         // Death, loading, a day changing: what Tick waits out, in the game's words
         if (TwitchEffects.IsBusy(out var busy)) return Reply.Fail(Codes.NotNow, $"The game is busy: {busy}");
         // The game's robots are copies of one in the world; with none, the mod copies the prefab
