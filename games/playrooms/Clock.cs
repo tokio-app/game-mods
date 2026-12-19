@@ -23,8 +23,9 @@ internal static class Clock
         switch ((int)clock._phase)
         {
             case Day:
-                // At most a whole day left; at none the game turns to dusk by itself
-                clock._timer = Mathf.Clamp(clock._timer - seconds, 0f, clock._currentDayDuration);
+                // Past a whole day left too: below 0 the timer just counts up longer, and the day's progress
+                // (NormalizedTime) clamps, read only by the holiday event. At none left the game turns to dusk.
+                clock._timer = Mathf.Min(clock._timer - seconds, clock._currentDayDuration);
                 return Reply.Done;
             case Night:
                 // At 0 the game brings the morning by itself

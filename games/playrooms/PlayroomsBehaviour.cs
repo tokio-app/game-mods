@@ -15,5 +15,6 @@ public sealed class PlayroomsBehaviour : MonoBehaviour
         Jumpscare.Tick();
         Foods.Tick();
         Effects.Tick();
+        Creature.Tick();
     }
 }
