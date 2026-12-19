@@ -6,9 +6,10 @@ using UnityEngine;
 namespace Tokio.Playrooms;
 
 /// <summary>
-/// The game's own viewer effects, made for its Twitch integration (TwitchEffects), queued the way its
-/// Twitch connection queues them: the game paces them, caps their amounts (TwitchRules.MaxAmount) and
-/// names the viewer on screen. Its ball rains are left out: rain_balls and rain_golden are ours.
+/// The game's own viewer effects, made for its Twitch integration (TwitchEffects): the game caps their
+/// amounts (TwitchRules.MaxAmount) and names the viewer in its notice. Its queue runs them only during its
+/// holiday event (TwitchEffects.Tick drops them otherwise), so the mod runs each at once, as Tick does when
+/// the game isn't busy. Its ball rains are left out: rain_balls and rain_golden are ours.
 /// </summary>
 internal static class Effects
 {
@@ -40,8 +41,10 @@ internal static class Effects
     public static Reply Run(Request request)
     {
         var (action, takesAmount) = Catalog[request.Action];
-        var effects = Queue();
+        var effects = Instance();
         if (effects == null) return Reply.Fail(Codes.NotNow, "The game's viewer effects aren't loaded");
+        // Death, loading, a day changing: what Tick waits out, in the game's words
+        if (TwitchEffects.IsBusy(out var busy)) return Reply.Fail(Codes.NotNow, $"The game is busy: {busy}");
         var effect = new TwitchEffect
         {
             Action = action,
@@ -52,11 +55,15 @@ internal static class Effects
             Message = "",
             FromChat = false,
         };
-        return effects.Enqueue(effect) ? Reply.Done : Reply.Fail(Codes.NotNow, "The game's effect queue is full");
+        // Retry and Defer are the game's "not yet", which its queue would keep for later
+        var outcome = effects.Execute(effect);
+        return outcome == TwitchEffects.Outcome.Done
+            ? Reply.Done
+            : Reply.Fail(Codes.NotNow, $"{outcome}: {effects.LastResult}");
     }
 
-    // The game's own queue while its Twitch host is there, which ticks it; else ours
-    private static TwitchEffects? Queue()
+    // The game's own while its Twitch host is there; else ours
+    private static TwitchEffects? Instance()
     {
         var host = TwitchHost.Instance;
         if (host != null && host._effects != null) return host._effects;
@@ -69,7 +76,7 @@ internal static class Effects
 
     public static void Tick()
     {
-        // Paused while the game is, as the effects' own timers are
-        _own?.Tick(Time.timeScale == 0f);
+        // Paused, Tick only hooks the new day and loading, which end timed effects like lights out
+        _own?.Tick(true);
     }
 }
