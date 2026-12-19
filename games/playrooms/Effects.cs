@@ -36,7 +36,8 @@ internal static class Effects
         };
 
     // The holiday event's own, which need a run of it: outside one the game's queue drops them, and run
-    // anyway the gold turn crashed the game in a room where the event's ball rain was set up but not running
+    // anyway the gold turn crashed the game in a room where the event's ball rain was set up but not running.
+    // The cage releases itself outside one (TwitchCage.Update), and the bell's sounds are the event's.
     private static readonly HashSet<TwitchActionType> Holiday = new()
     {
         TwitchActionType.GingerbreadSwarm,
@@ -45,6 +46,8 @@ internal static class Effects
         TwitchActionType.Elf,
         TwitchActionType.ScareElf,
         TwitchActionType.FakeClosing,
+        TwitchActionType.Cage,
+        TwitchActionType.Noise,
     };
 
     // Ours, when the game has no Twitch host to run its own, set up by Plugin
