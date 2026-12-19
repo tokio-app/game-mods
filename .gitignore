@@ -1,0 +1,16 @@
+# .NET builds
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+
+# The dumper's output: derived from a game's code, never committed
+dumps/
+
+# Release zips and their folder
+*.zip
+dist/
+
+# agents
+.worktrees/
