@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
@@ -47,6 +48,9 @@ public sealed class Plugin : BasePlugin
             return;
         }
         Log.LogInfo($"Connecting to Tokio at {connection.Uri}.");
-        _ = connection.RunAsync(CancellationToken.None);
+        // Nothing awaits it, so an error that ends the loop would otherwise go unseen.
+        connection.RunAsync(CancellationToken.None).ContinueWith(
+            task => Log.LogError($"Stopped connecting to Tokio: {task.Exception?.GetBaseException()}"),
+            TaskContinuationOptions.OnlyOnFaulted);
     }
 }
