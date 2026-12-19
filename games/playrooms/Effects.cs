@@ -45,6 +45,9 @@ internal static class Effects
         if (effects == null) return Reply.Fail(Codes.NotNow, "The game's viewer effects aren't loaded");
         // Death, loading, a day changing: what Tick waits out, in the game's words
         if (TwitchEffects.IsBusy(out var busy)) return Reply.Fail(Codes.NotNow, $"The game is busy: {busy}");
+        // The game's robots are copies of one in the world; with none, the mod copies the prefab
+        if (action == TwitchActionType.Robot && !Robots.InWorld())
+            return Robots.Spawn(effects, Mathf.Clamp(request.Amount, 1, TwitchRules.MaxAmount(action)), request.Who ?? "Tokio");
         var effect = new TwitchEffect
         {
             Action = action,
