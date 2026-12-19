@@ -18,6 +18,7 @@ public static class Codes
     public const string NotInGame = "not_in_game";
     public const string UnknownAction = "unknown_action";
     public const string BadAmount = "bad_amount";
+    public const string NotNow = "not_now";
     public const string Failed = "failed";
 }
 

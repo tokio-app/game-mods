@@ -8,10 +8,15 @@ Most need a shift running: at the main menu they answer `not_in_game`. Amounts a
 
 | Action               | Amount | What it does                                                    | Game call                                                       |
 | -------------------- | ------ | --------------------------------------------------------------- | --------------------------------------------------------------- |
-| `rain_balls`         | yes    | Balls rain on the player, 50 a frame                            | `BallService.SpawnLooseBall`, 5 m over a 2 m circle in front    |
-| `rain_balls_around`  | yes    | Balls rain anywhere within 60 m, on the floor under each spot   | `SpawnLooseBall` 4 m over a raycast hit                         |
-| `clean_balls`        | yes    | Takes up to that many balls within 15 m                         | `GetNearestDormantSpots` + `TakeDormantSpot`, then loose balls  |
+| `rain_balls`         | yes    | Balls rain in view, 50 a frame                                  | `BallService.SpawnLooseBall`, under the ceiling within 2.5 m of a spot 2.5 m in front, kept this side of walls |
+| `rain_balls_around`  | yes    | Balls rain anywhere within 25 m                                 | `SpawnLooseBall` under the ceiling at each spot                 |
+| `rain_golden`        | yes    | Golden balls rain in view, only during the game's event          | `SeasonalBallRain.Current.SpawnRainGold`; `not_now` without the event |
+| `rain_rainbow`       | yes    | Rainbow balls rain in view                                      | `BallService.SpawnRainbowBall`                                  |
+| `ball_burst`         | yes    | Balls burst out from the player                                 | `SpawnLooseBall` from chest height, 4 to 8 m/s outward and up   |
+| `clean_balls`        | yes    | Takes up to that many balls within 15 m into the pits           | `TakeDormantSpot` + `DeliverCountToPit(Vent, color)`, loose ones `DeliverBallToPit`, as the vents do |
 | `clean_balls_around` | yes    | The same at up to 5 random spots within 150 m, 30 m each        | as above                                                        |
+| `add_time`           | secs   | More time left in the day or night                              | `DayTimeService._timer` back by that many seconds, a day at most whole |
+| `remove_time`        | secs   | Less time left: the day turns to dusk, or the night to morning  | `_timer` forward                                                |
 | `night`              |        | Night falls now                                                 | `DayTimeService.BeginNightNow()`                                |
 | `sunrise`            |        | Ends the night                                                  | `DayTimeService.WakeUp()`                                       |
 | `dusk`               |        | The lights start going down                                     | `LightSystemService.BeginDusk(1f)`                              |
@@ -22,10 +27,11 @@ Most need a shift running: at the main menu they answer `not_in_game`. Amounts a
 | `creature_leaves`    |        | It stops hunting for the night                                  | `EnemyService.StandDownForNight()`                              |
 | `coffee`, `apple`, `banana`, `lemon`, `pear` | | The coffee machine's or fruit basket's boost, for 60 s or 90 s | `StatusService.ApplyStatusEffect`: `CoffeeBoost_Base`, `FruitBoost_Apple`, `_Banana`, `_Lemon`, `_Pear` |
 | `jumpscare`          |        | The creature's scare, without the death                         | see below                                                       |
+| `creature_kill`      |        | The creature catches and kills the player: the real death flow, which in Hardcore deletes the save | `EnemyService.CatchPlayerOutright()` |
 
 The foods take the stations' default effect ids (`CoffeeStation.DefaultTierEffectIds`, `FruitBasketStation.DefaultFruitEffectIds`): a plain `coffee` or `apple` isn't an effect the game knows, and `ApplyStatusEffect` returns nothing for it, which the stations also read as not applied. The stations remove their boosts themselves when they run out, so the mod removes its own after their fallback durations (60 s coffee, 90 s fruit, in game time), and the same food again starts its boost over.
 
-A ball rain answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest of the rain (logged once).
+A ball rain or burst answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `not_now` at dusk and dawn, between day and night.
 
 ## Checked in the game
 

@@ -28,12 +28,12 @@ internal static class Jumpscare
 
     public static Reply Start()
     {
-        if (_enemy != null) return Reply.Fail(Codes.Failed, "A jumpscare is already playing.");
+        if (_enemy != null) return Reply.Fail(Codes.NotNow, "A jumpscare is already playing.");
         if (Services.Get<EnemyService>() == null) return Services.NotInGame<EnemyService>();
         var player = PersistentPlayer.Instance;
         if (player == null) return Services.NotInGame<PersistentPlayer>();
         var enemy = FindEnemy();
-        if (enemy == null) return Reply.Fail(Codes.Failed, "The creature isn't in this shift yet.");
+        if (enemy == null) return Reply.Fail(Codes.NotNow, "The creature isn't in this shift yet.");
 
         _enemy = enemy;
         _scare = enemy.jumpscare;
@@ -63,6 +63,20 @@ internal static class Jumpscare
             Release();
             throw;
         }
+        return Reply.Done;
+    }
+
+    /// <summary>
+    /// The game's own catch and death: in Hardcore its death flow deletes the save slot, which the
+    /// streamer allows (Tokio's MCP asks first).
+    /// </summary>
+    public static Reply Kill()
+    {
+        var enemies = Services.Get<EnemyService>();
+        if (enemies == null) return Services.NotInGame<EnemyService>();
+        if (_enemy != null) return Reply.Fail(Codes.NotNow, "A jumpscare is playing.");
+        if (enemies.IsDeathFlowActive) return Reply.Fail(Codes.NotNow, "The player is already dying.");
+        enemies.CatchPlayerOutright();
         return Reply.Done;
     }
 

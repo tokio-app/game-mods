@@ -47,6 +47,7 @@ One reply per request, in any order:
 | `not_in_game`    | The game isn't where the action can run, like its main menu: the services it needs aren't there. |
 | `unknown_action` | The mod doesn't know the action, or none was given: Tokio is newer than the mod.         |
 | `bad_amount`     | The action takes an amount and it's missing, not a whole number, or outside 1 to 1000.   |
+| `not_now`        | The game can't do it at the moment, like a scare while one plays.                        |
 | `failed`         | The game threw or refused, likely after a game update. `detail` says what happened.     |
 
 Tokio treats a code it doesn't know as `failed`. `detail` is English, for logs only: Tokio doesn't show it to the user.

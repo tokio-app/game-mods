@@ -16,8 +16,13 @@ internal static class Actions
     {
         ["rain_balls"] = true,
         ["rain_balls_around"] = true,
+        ["rain_golden"] = true,
+        ["rain_rainbow"] = true,
+        ["ball_burst"] = true,
         ["clean_balls"] = true,
         ["clean_balls_around"] = true,
+        ["add_time"] = true,
+        ["remove_time"] = true,
         ["night"] = false,
         ["sunrise"] = false,
         ["dusk"] = false,
@@ -32,14 +37,20 @@ internal static class Actions
         ["lemon"] = false,
         ["pear"] = false,
         ["jumpscare"] = false,
+        ["creature_kill"] = false,
     };
 
     public static Reply Run(Request request) => request.Action switch
     {
-        "rain_balls" => Balls.Rain(request.Amount, around: false),
-        "rain_balls_around" => Balls.Rain(request.Amount, around: true),
+        "rain_balls" => Balls.Rain(request.Amount, Balls.Kind.Plain, Balls.Place.InView),
+        "rain_balls_around" => Balls.Rain(request.Amount, Balls.Kind.Plain, Balls.Place.Around),
+        "rain_golden" => Balls.Rain(request.Amount, Balls.Kind.Golden, Balls.Place.InView),
+        "rain_rainbow" => Balls.Rain(request.Amount, Balls.Kind.Rainbow, Balls.Place.InView),
+        "ball_burst" => Balls.Rain(request.Amount, Balls.Kind.Plain, Balls.Place.Burst),
         "clean_balls" => Balls.Clean(request.Amount, around: false),
         "clean_balls_around" => Balls.Clean(request.Amount, around: true),
+        "add_time" => Clock.Shift(request.Amount),
+        "remove_time" => Clock.Shift(-request.Amount),
         "night" => With<DayTimeService>(s => s.BeginNightNow()),
         "sunrise" => With<DayTimeService>(s => s.WakeUp()),
         "restart_day" => With<DayTimeService>(s => s.RestartDay()),
@@ -50,6 +61,7 @@ internal static class Actions
         "creature_leaves" => With<EnemyService>(s => s.StandDownForNight()),
         "coffee" or "apple" or "banana" or "lemon" or "pear" => Foods.Eat(request.Action),
         "jumpscare" => Jumpscare.Start(),
+        "creature_kill" => Jumpscare.Kill(),
         _ => Reply.Fail(Codes.UnknownAction, $"Unknown action \"{request.Action}\"."),
     };
 
