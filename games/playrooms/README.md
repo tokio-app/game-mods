@@ -31,6 +31,30 @@ Most need a shift running: at the main menu they answer `not_in_game`. Amounts a
 
 The foods take the stations' default effect ids (`CoffeeStation.DefaultTierEffectIds`, `FruitBasketStation.DefaultFruitEffectIds`): a plain `coffee` or `apple` isn't an effect the game knows, and `ApplyStatusEffect` returns nothing for it, which the stations also read as not applied. The stations remove their boosts themselves when they run out, so the mod removes its own after their fallback durations (60 s coffee, 90 s fruit, in game time), and the same food again starts its boost over.
 
+### The game's viewer effects
+
+The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These actions queue its effects as that integration does: the game runs one every 1.5 s, caps the amount (`TwitchRules.MaxAmount`) and shows a notice naming `who` and `cause`. The mod queues them in the game's `TwitchHost` while there is one, else in its own `TwitchEffects`, which its behaviour ticks. `Enqueue` refusing (a full queue) answers `not_now`; what an effect can't do then (the holiday event's effects out of season, scares in Cozy) the game says in its notice.
+
+| Action              | Amount           | The game's effect |
+| ------------------- | ---------------- | ----------------- |
+| `money_give`        | euros            | `MoneyGive`: `SkillService.GrantCurrency` |
+| `money_take`        | euros            | `MoneyTake` |
+| `robots`            | up to 3          | `Robot`: robot vacuums named after `who` |
+| `robot_strike`      | seconds, to 120  | `RobotStrike` |
+| `bag_hole`          | percent          | `BagHole` |
+| `gold_turn`         |                  | `GoldTurn`, the holiday event's |
+| `lights_out`        | seconds, to 60   | `LightsOut`, the lights within 30 m, then back |
+| `fake_closing`      |                  | `FakeClosing` |
+| `vent_scare`        |                  | `VentScare` |
+| `noise`             | level 1 to 4     | `Noise` |
+| `cage`              | seconds, to 300  | `Cage`: `TwitchCage.Lock` |
+| `gingerbread_swarm` |                  | `GingerbreadSwarm`, the holiday event's |
+| `gift_drop`         |                  | `GiftDrop`, the holiday event's |
+| `elves`             | up to 3          | `Elf` |
+| `scare_elves`       | up to 3          | `ScareElf` |
+
+The game's own ball rain (`Balls`) and golden balls (`GoldenBalls`) are left out: `rain_balls` and `rain_golden` do those.
+
 A ball rain or burst answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `not_now` at dusk and dawn, between day and night.
 
 ## Checked in the game

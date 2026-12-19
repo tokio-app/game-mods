@@ -15,6 +15,18 @@ public class ProtocolTests
     }
 
     [Fact]
+    public void ReadsWhoAndWhatTheyDidTrimmedAndCut()
+    {
+        var name = new string('a', 60);
+        Assert.Equal(
+            new Request(4, "night", 0, "Ana", new string('b', 60)),
+            Parse($$"""{"id": 4, "action": "night", "who": "  Ana ", "cause": "{{new string('b', 70)}}"}""", out _));
+        Assert.Equal(new string('a', 50), Parse($$"""{"id": 5, "action": "night", "who": "{{name}}"}""", out _)!.Who);
+        // Blank or not text reads as none
+        Assert.Equal(new Request(6, "rain_balls", 2), Parse("""{"id": 6, "action": "rain_balls", "amount": 2, "who": " ", "cause": 3}""", out _));
+    }
+
+    [Fact]
     public void IgnoresTheAmountOfAnActionThatTakesNone()
     {
         Assert.Equal(new Request(3, "night", 0), Parse("""{"id": 3, "action": "night", "amount": 5}""", out _));

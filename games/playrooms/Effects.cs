@@ -1,0 +1,72 @@
+using System.Collections.Generic;
+using Tokio.Mods;
+using TwoPixels.BackroomCleaner.Twitch;
+using UnityEngine;
+
+namespace Tokio.Playrooms;
+
+/// <summary>
+/// The game's own viewer effects, made for its Twitch integration (TwitchEffects), queued the way its
+/// Twitch connection queues them: the game paces them, caps their amounts (TwitchRules.MaxAmount) and
+/// names the viewer on screen. Its ball rains are left out: rain_balls and rain_golden are ours.
+/// </summary>
+internal static class Effects
+{
+    /// <summary>Each action id, the game's effect, and whether it takes an amount.</summary>
+    public static readonly IReadOnlyDictionary<string, (TwitchActionType Action, bool Amount)> Catalog =
+        new Dictionary<string, (TwitchActionType, bool)>
+        {
+            ["money_give"] = (TwitchActionType.MoneyGive, true),
+            ["money_take"] = (TwitchActionType.MoneyTake, true),
+            ["robots"] = (TwitchActionType.Robot, true),
+            ["gingerbread_swarm"] = (TwitchActionType.GingerbreadSwarm, false),
+            ["gift_drop"] = (TwitchActionType.GiftDrop, false),
+            ["gold_turn"] = (TwitchActionType.GoldTurn, false),
+            ["lights_out"] = (TwitchActionType.LightsOut, true),
+            ["vent_scare"] = (TwitchActionType.VentScare, false),
+            ["bag_hole"] = (TwitchActionType.BagHole, true),
+            ["cage"] = (TwitchActionType.Cage, true),
+            ["elves"] = (TwitchActionType.Elf, true),
+            ["scare_elves"] = (TwitchActionType.ScareElf, true),
+            ["fake_closing"] = (TwitchActionType.FakeClosing, false),
+            ["robot_strike"] = (TwitchActionType.RobotStrike, true),
+            ["noise"] = (TwitchActionType.Noise, true),
+        };
+
+    // Ours, when the game has no Twitch host to run its own, set up by Plugin
+    internal static MonoBehaviour? Host;
+    private static TwitchEffects? _own;
+
+    public static Reply Run(Request request)
+    {
+        var (action, takesAmount) = Catalog[request.Action];
+        var effects = Queue();
+        if (effects == null) return Reply.Fail(Codes.NotNow, "The game's viewer effects aren't loaded");
+        var effect = new TwitchEffect
+        {
+            Action = action,
+            Amount = takesAmount ? Mathf.Clamp(request.Amount, 1, TwitchRules.MaxAmount(action)) : 1,
+            // What the game's notice names: the viewer, and what they did
+            Who = request.Who ?? "Tokio",
+            Cause = request.Cause ?? "",
+            Message = "",
+            FromChat = false,
+        };
+        return effects.Enqueue(effect) ? Reply.Done : Reply.Fail(Codes.NotNow, "The game's effect queue is full");
+    }
+
+    // The game's own queue while its Twitch host is there, which ticks it; else ours
+    private static TwitchEffects? Queue()
+    {
+        var host = TwitchHost.Instance;
+        if (host != null && host._effects != null) return host._effects;
+        if (Host == null) return null;
+        return _own ??= new TwitchEffects(Host);
+    }
+
+    public static void Tick()
+    {
+        // Paused while the game is, as the effects' own timers are
+        _own?.Tick(Time.timeScale == 0f);
+    }
+}

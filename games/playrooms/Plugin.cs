@@ -28,7 +28,7 @@ public sealed class Plugin : BasePlugin
             "The IP address or name of the PC that runs Tokio. Change it only when Tokio runs on another PC.").Value.Trim();
 
         Logs = Log;
-        AddComponent<PlayroomsBehaviour>();
+        Effects.Host = AddComponent<PlayroomsBehaviour>();
 
         TokioConnection connection;
         try

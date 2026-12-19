@@ -12,7 +12,7 @@ namespace Tokio.Playrooms;
 internal static class Actions
 {
     /// <summary>Each action id, and whether it takes an amount.</summary>
-    public static readonly IReadOnlyDictionary<string, bool> Catalog = new Dictionary<string, bool>
+    public static readonly IReadOnlyDictionary<string, bool> Catalog = WithEffects(new Dictionary<string, bool>
     {
         ["rain_balls"] = true,
         ["rain_balls_around"] = true,
@@ -38,7 +38,7 @@ internal static class Actions
         ["pear"] = false,
         ["jumpscare"] = false,
         ["creature_kill"] = false,
-    };
+    });
 
     public static Reply Run(Request request) => request.Action switch
     {
@@ -62,8 +62,16 @@ internal static class Actions
         "coffee" or "apple" or "banana" or "lemon" or "pear" => Foods.Eat(request.Action),
         "jumpscare" => Jumpscare.Start(),
         "creature_kill" => Jumpscare.Kill(),
+        var id when Effects.Catalog.ContainsKey(id) => Effects.Run(request),
         _ => Reply.Fail(Codes.UnknownAction, $"Unknown action \"{request.Action}\"."),
     };
+
+    // The game's viewer effects are actions too
+    private static Dictionary<string, bool> WithEffects(Dictionary<string, bool> actions)
+    {
+        foreach (var (id, effect) in Effects.Catalog) actions.Add(id, effect.Amount);
+        return actions;
+    }
 
     private static Reply With<T>(Action<T> act) where T : Il2CppObjectBase
     {

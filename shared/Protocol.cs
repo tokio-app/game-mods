@@ -22,8 +22,11 @@ public static class Codes
     public const string Failed = "failed";
 }
 
-/// <summary>An action Tokio asked for. <see cref="Amount"/> is 0 for actions that take none.</summary>
-public sealed record Request(long Id, string Action, int Amount);
+/// <summary>
+/// An action Tokio asked for. <see cref="Amount"/> is 0 for actions that take none. <see cref="Who"/> is the
+/// viewer who set it off and <see cref="Cause"/> what they did, for the game to show; either may be null.
+/// </summary>
+public sealed record Request(long Id, string Action, int Amount, string? Who = null, string? Cause = null);
 
 /// <summary>How an action went, without its request's id.</summary>
 public sealed record Reply(bool Ok, string? Code = null, string? Detail = null)
@@ -86,7 +89,9 @@ public static class Requests
                 refusal = (id, Reply.Fail(Codes.UnknownAction, action == null ? "No action given." : $"Unknown action \"{action}\"."));
                 return null;
             }
-            if (!takesAmount) return new Request(id, action, 0);
+            var who = Text(root, "who", 50);
+            var cause = Text(root, "cause", 60);
+            if (!takesAmount) return new Request(id, action, 0, who, cause);
 
             if (!root.TryGetProperty("amount", out var amountElement)
                 || amountElement.ValueKind != JsonValueKind.Number
@@ -97,7 +102,16 @@ public static class Requests
                 refusal = (id, Reply.Fail(Codes.BadAmount, $"The amount must be a whole number from 1 to {Protocol.MaxAmount}."));
                 return null;
             }
-            return new Request(id, action, amount);
+            return new Request(id, action, amount, who, cause);
         }
+    }
+
+    // An optional text field, trimmed and cut to max characters; null when missing or blank
+    private static string? Text(JsonElement root, string name, int max)
+    {
+        if (!root.TryGetProperty(name, out var element) || element.ValueKind != JsonValueKind.String) return null;
+        var text = element.GetString()!.Trim();
+        if (text.Length == 0) return null;
+        return text.Length > max ? text.Substring(0, max) : text;
     }
 }
