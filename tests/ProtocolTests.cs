@@ -60,7 +60,7 @@ public class ProtocolTests
     [Theory]
     [InlineData("""{"id": 4, "action": "rain_balls"}""")]
     [InlineData("""{"id": 4, "action": "rain_balls", "amount": 0}""")]
-    [InlineData("""{"id": 4, "action": "rain_balls", "amount": 1001}""")]
+    [InlineData("""{"id": 4, "action": "rain_balls", "amount": 100001}""")]
     [InlineData("""{"id": 4, "action": "rain_balls", "amount": 2.5}""")]
     [InlineData("""{"id": 4, "action": "rain_balls", "amount": "10"}""")]
     public void RefusesABadAmount(string json)
@@ -72,7 +72,7 @@ public class ProtocolTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(1000)]
+    [InlineData(100_000)]
     public void TakesTheAmountsAtTheEnds(int amount)
     {
         Assert.Equal(amount, Parse($$"""{"id": 1, "action": "rain_balls", "amount": {{amount}}}""", out _)!.Amount);

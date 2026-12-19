@@ -10,7 +10,7 @@ public static class Protocol
 {
     public const string Subprotocol = "tokio.mod.v1";
     public const int Port = 37893;
-    public const int MaxAmount = 1000;
+    public const int MaxAmount = 100_000;
 }
 
 public static class Codes
