@@ -1,0 +1,59 @@
+# Protocol `tokio.mod.v1`
+
+How a game's mod and Tokio talk. Tokio is the server and the game a client. Tokio's side is its mod games socket (`MODS_PORT`, `MOD_PROTOCOL` and `MOD_ACTIONS` in `tokio-app/tokio`), and its docs mirror this file. Change both sides together. `shared/` implements the mod's side.
+
+## Connecting
+
+- While a mod game is on in Tokio's Games page, Tokio listens for WebSockets on port **37893** (`MODS_PORT`), on every network interface.
+- The mod connects to `ws://<address>:37893/<game>`, where `<game>` is the game's id in Tokio (`playrooms`). The address comes from the mod's config, `127.0.0.1` by default.
+- It offers the subprotocol **`tokio.mod.v1`**, sends no `Origin` header, and sends `User-Agent: Tokio<Game>/<version>` (`TokioPlayrooms/0.1.0`), which Tokio logs.
+- Tokio refuses the handshake with:
+  - 403 for a request with an `Origin`, so web pages can't take the socket;
+  - 404 for a path that isn't `/<game>` of a known game that's turned on;
+  - 400 when `tokio.mod.v1` isn't offered.
+- While not connected, the mod tries again every 5 s. It logs a failure only when it differs from the last one.
+- One socket per game. A new one replaces the old, which Tokio closes with 4000 "Another copy of the game connected to Tokio.". Turning the game off closes it with 1001 "<Game> was turned off in Tokio.". The mod logs the close code and reason.
+- After a 4000 the mod stops trying until the game restarts; otherwise two copies would take the socket from each other every 5 s.
+
+## Messages
+
+JSON text frames, one object each. Either side ignores fields it doesn't know. A message may come split over several frames.
+
+### Tokio → mod: run an action
+
+```json
+{ "id": 7, "action": "rain_balls", "amount": 10 }
+```
+
+- `id` is a positive integer, unique per connection.
+- `action` is one of the game's action ids (`games/<game>/README.md`).
+- `amount` comes only for actions that take one: a whole number from 1 to 1000. The mod ignores it on other actions.
+- A message without a valid `id` gets no reply; the mod logs it.
+
+### Mod → Tokio: how it went
+
+One reply per request, in any order:
+
+```json
+{ "id": 7, "ok": true }
+```
+
+```json
+{ "id": 7, "ok": false, "code": "not_in_game", "detail": "BallService missing" }
+```
+
+| `code`           | When                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------- |
+| `not_in_game`    | The game isn't where the action can run, like its main menu: the services it needs aren't there. |
+| `unknown_action` | The mod doesn't know the action, or none was given: Tokio is newer than the mod.         |
+| `bad_amount`     | The action takes an amount and it's missing, not a whole number, or outside 1 to 1000.   |
+| `failed`         | The game threw or refused, likely after a game update. `detail` says what happened.     |
+
+Tokio treats a code it doesn't know as `failed`. `detail` is English, for logs only: Tokio doesn't show it to the user.
+
+## Timing
+
+- The mod runs each action on the game's main thread, on the next frame, and replies once it ran.
+- An action that spreads over frames (a ball rain) replies once it's queued. What's still queued when the game's round ends is dropped.
+- Tokio fails a request with no reply after 10 s (the game may be loading), and every pending request when the socket closes (`dropped`). So the mod never runs an action that waited over 9 s for the main thread: it replies `failed` instead.
+- The mod closes the socket with 1009 if a message is over 64 KiB.
