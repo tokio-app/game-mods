@@ -11,7 +11,6 @@ namespace Tokio.Playrooms;
 
 /// <summary>
 /// The creature's scare without the death: it catches the player, plays its scare and is put away.
-/// Unverified in the game (README.md).
 /// </summary>
 internal static class Jumpscare
 {

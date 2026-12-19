@@ -31,13 +31,13 @@ A ball rain answers once queued. Balls still queued when the shift ends are drop
 
 Checked on 2026-12-19 against the game with a stand-in for Tokio: the connection (path, subprotocol, User-Agent), the refusal codes, `not_in_game` at the main menu, both rains (a burst of five too), both cleans, `night`, `sunrise`, `dusk`, `blackout`, `restart_day` and the three creature actions answered `ok`, and a second `jumpscare` while one played `failed`. The foods failed then, with the plain names. Still to check:
 
-- The foods with the stations' effect ids, and that their boosts end.
+- That the food boosts end after 60 s and 90 s. The foods themselves, with the stations' effect ids, answered `ok` and showed their boosts.
 - Each action through Tokio's **Test**.
 - A rain queued in one shift doesn't carry into the next.
 
-### `jumpscare`, unverified
+### `jumpscare`
 
-Tokio doesn't offer it until it passes a check here. The first version left the screen black and the camera frozen after the scare, and changed the game's own scares for good. From the game's native code:
+Checked on 2026-12-19, three scares in a row: the screen came back after each and the player could look around and move. The first version left the screen black and the camera frozen after the scare, and changed the game's own scares for good. From the game's native code:
 
 - `EnemyJumpscare`'s sequence cuts to black (`ScreenFade.ToBlack`) in three places: when `fadeToBlack` is on, at its end when `blackAtVoiceEnd` is on, and, whatever the flags, when the randomly picked variant creeps. Only the death flow clears it (`EnemyService.OnGameOverDismissed`).
 - `AimCamera` holds the camera every frame (`PlayerCameraFocus.Hold`), which turns off the player's controls. Only `PlayerCameraFocus.Release` gives them back.
@@ -49,4 +49,4 @@ What the mod does:
 2. It releases on the frame after `onFinished`, or 15 s of real time after the start if that never comes: `ScreenFade.Clear()`, `PlayerCameraFocus.Release(0.5f, Ease.InOutSine)`, the two flags back as they were (only now: `blackAtVoiceEnd` back before the end would cut to black again), `ClearCatch()`, `TrailerShotRunner.ParkEnemy()`, and the scare's `lensVolume.weight = 0` for an interrupted run. Each step runs even if one before it throws, and logs the failure.
 3. One at a time: another while one plays answers `failed`.
 
-Check it several times, since the creep variant is random: the screen comes back, the player can look and move after, the creature's own scares at night still end in black and the death screen, and what parking the creature does to a night that's running.
+After a change, check it several times, since the creep variant is random. Still unchecked: that the creature's own scares at night still end in black and the death screen, and what parking the creature does to a night that's running.

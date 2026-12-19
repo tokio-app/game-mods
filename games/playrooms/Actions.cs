@@ -31,7 +31,6 @@ internal static class Actions
         ["banana"] = false,
         ["lemon"] = false,
         ["pear"] = false,
-        // Not in Tokio's catalog until it passes a check in the game (README.md).
         ["jumpscare"] = false,
     };
 
