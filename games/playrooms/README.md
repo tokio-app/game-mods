@@ -16,10 +16,8 @@ Most need a shift running: at the main menu they answer `not_in_game`. Amounts a
 | `clean_balls`        | yes    | Takes up to that many balls within 15 m into the pits           | `TakeDormantSpot` + `DeliverCountToPit(Vent, color)`, loose ones `DeliverBallToPit`, as the vents do |
 | `clean_balls_around` | yes    | The same at up to 5 random spots within 150 m, 30 m each        | as above                                                        |
 | `add_time`           | secs   | More time left in the day or night                              | `DayTimeService._timer` back by that many seconds, past a whole day too |
-| `remove_time`        | secs   | Less time left: the day turns to dusk, or the night to morning  | `_timer` forward                                                |
-| `night`              |        | Night falls now                                                 | `DayTimeService.BeginNightNow()`                                |
+| `remove_time`        | secs   | Less time left, never under 10 s by day, so night still comes when the clock runs out; at night the morning comes sooner | `_timer` forward |
 | `sunrise`            |        | Ends the night                                                  | `DayTimeService.WakeUp()`                                       |
-| `dusk`               |        | The lights start going down                                     | `LightSystemService.BeginDusk(1f)`                              |
 | `blackout`           |        | The lights go out                                               | `LightSystemService.EnterTurningOff()` (private in the game)    |
 | `restart_day`        |        | Restarts the day                                                | `DayTimeService.RestartDay()`                                   |
 | `creature_harmless`  |        | The creature can't hurt the player, until turned dangerous or the shift ends | `IsHarmless` on `EnemyService` and its `_activeEnemy`, set again every frame: the creature spawned for the night starts dangerous |
