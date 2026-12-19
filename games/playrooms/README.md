@@ -36,10 +36,16 @@ Checked live with the first version of the mod (an in-game server, since replace
 
 ### `jumpscare`, unverified
 
-Tokio doesn't offer it until it passes a check here. The first version left the screen black after the scare and changed the game's own scares for good.
+Tokio doesn't offer it until it passes a check here. The first version left the screen black and the camera frozen after the scare, and changed the game's own scares for good. From the game's native code:
 
-1. It saves `EnemyJumpscare.blackAtVoiceEnd` and `fadeToBlack`, sets both false, places the creature 1.5 m in front of the player (`TrailerShotRunner.PlaceEnemy`), then `EnemyController.CatchWithoutDeath()` and `PlayJumpscare(onFinished)`.
-2. It releases on the frame after `onFinished` runs, or 10 s of real time after the start if it never does: `ClearCatch()`, the scare's `lensVolume.weight = 0`, the two flags back as they were, `EnemyService.ParkEnemy()`, then `ScreenFade.Kill()` and `ScreenFade.Clear()`. Each step runs even if one before it throws, and logs the failure.
+- `EnemyJumpscare`'s sequence cuts to black (`ScreenFade.ToBlack`) in three places: when `fadeToBlack` is on, at its end when `blackAtVoiceEnd` is on, and, whatever the flags, when the randomly picked variant creeps. Only the death flow clears it (`EnemyService.OnGameOverDismissed`).
+- `AimCamera` holds the camera every frame (`PlayerCameraFocus.Hold`), which turns off the player's controls. Only `PlayerCameraFocus.Release` gives them back.
+- The sequence's end calls `onFinished`; an interrupted one never does.
+
+What the mod does:
+
+1. It saves `blackAtVoiceEnd` and `fadeToBlack` and turns both off, places the creature 1.5 m in front of the player (`TrailerShotRunner.PlaceEnemy`), then calls `EnemyController.CatchWithoutDeath()` and `PlayJumpscare(onFinished)`.
+2. It releases on the frame after `onFinished`, or 15 s of real time after the start if that never comes: `ScreenFade.Clear()`, `PlayerCameraFocus.Release(0.5f, Ease.InOutSine)`, the two flags back as they were (only now: `blackAtVoiceEnd` back before the end would cut to black again), `ClearCatch()`, `TrailerShotRunner.ParkEnemy()`, and the scare's `lensVolume.weight = 0` for an interrupted run. Each step runs even if one before it throws, and logs the failure.
 3. One at a time: another while one plays answers `failed`.
 
-Check that the screen comes back, that the creature's own scares at night still end in black and the death screen, that the player can move after, and what `ParkEnemy` does to a night that's running.
+Check it several times, since the creep variant is random: the screen comes back, the player can look and move after, the creature's own scares at night still end in black and the death screen, and what parking the creature does to a night that's running.
