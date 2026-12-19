@@ -20,18 +20,19 @@ Most need a shift running: at the main menu they answer `not_in_game`. Amounts a
 | `creature_harmless`  |        | The creature can't hurt the player                              | `EnemyService.IsHarmless = true`                                |
 | `creature_dangerous` |        | It can again                                                    | `EnemyService.IsHarmless = false`                               |
 | `creature_leaves`    |        | It stops hunting for the night                                  | `EnemyService.StandDownForNight()`                              |
-| `coffee`, `apple`, `banana`, `lemon`, `pear` | | The food's buff                                 | `StatusService.ApplyStatusEffect("<food>")`                     |
+| `coffee`, `apple`, `banana`, `lemon`, `pear` | | The coffee machine's or fruit basket's boost, for 60 s or 90 s | `StatusService.ApplyStatusEffect`: `CoffeeBoost_Base`, `FruitBoost_Apple`, `_Banana`, `_Lemon`, `_Pear` |
 | `jumpscare`          |        | The creature's scare, without the death                         | see below                                                       |
+
+The foods take the stations' default effect ids (`CoffeeStation.DefaultTierEffectIds`, `FruitBasketStation.DefaultFruitEffectIds`): a plain `coffee` or `apple` isn't an effect the game knows, and `ApplyStatusEffect` returns nothing for it, which the stations also read as not applied. The stations remove their boosts themselves when they run out, so the mod removes its own after their fallback durations (60 s coffee, 90 s fruit, in game time), and the same food again starts its boost over.
 
 A ball rain answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest of the rain (logged once).
 
 ## Checked in the game
 
-Checked live with the first version of the mod (an in-game server, since replaced): both rains, both cleans, `night`, `sunrise`, `dusk`, `blackout`, `restart_day`, the three creature actions and the five foods. Check again with this version:
+Checked on 2026-12-19 against the game with a stand-in for Tokio: the connection (path, subprotocol, User-Agent), the refusal codes, `not_in_game` at the main menu, both rains (a burst of five too), both cleans, `night`, `sunrise`, `dusk`, `blackout`, `restart_day` and the three creature actions answered `ok`, and a second `jumpscare` while one played `failed`. The foods failed then, with the plain names. Still to check:
 
-- Everything above, through Tokio's **Test**.
-- `blackout` now calls `EnterTurningOff()` through its interop wrapper instead of Il2Cpp reflection.
-- A food answers `failed` when `ApplyStatusEffect` returns nothing. That it returns the new effect's id on success is inferred from `RemoveStatusEffect(uniqueEffectId)`: check that a food that works answers `ok`.
+- The foods with the stations' effect ids, and that their boosts end.
+- Each action through Tokio's **Test**.
 - A rain queued in one shift doesn't carry into the next.
 
 ### `jumpscare`, unverified

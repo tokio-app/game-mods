@@ -13,5 +13,6 @@ public sealed class PlayroomsBehaviour : MonoBehaviour
         Plugin.Queue.Drain();
         Balls.Tick();
         Jumpscare.Tick();
+        Foods.Tick();
     }
 }

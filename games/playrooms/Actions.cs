@@ -5,7 +5,6 @@ using Tokio.Mods;
 using TwoPixels.DayTime;
 using TwoPixels.Enemy;
 using TwoPixels.LightSystem;
-using TwoPixels.Services.Status;
 
 namespace Tokio.Playrooms;
 
@@ -50,7 +49,7 @@ internal static class Actions
         "creature_harmless" => With<EnemyService>(s => s.IsHarmless = true),
         "creature_dangerous" => With<EnemyService>(s => s.IsHarmless = false),
         "creature_leaves" => With<EnemyService>(s => s.StandDownForNight()),
-        "coffee" or "apple" or "banana" or "lemon" or "pear" => Eat(request.Action),
+        "coffee" or "apple" or "banana" or "lemon" or "pear" => Foods.Eat(request.Action),
         "jumpscare" => Jumpscare.Start(),
         _ => Reply.Fail(Codes.UnknownAction, $"Unknown action \"{request.Action}\"."),
     };
@@ -61,15 +60,5 @@ internal static class Actions
         if (service == null) return Services.NotInGame<T>();
         act(service);
         return Reply.Done;
-    }
-
-    private static Reply Eat(string food)
-    {
-        var status = Services.Get<StatusService>();
-        if (status == null) return Services.NotInGame<StatusService>();
-        // It returns the new effect's id, which RemoveStatusEffect takes, and nothing when none was added.
-        return string.IsNullOrEmpty(status.ApplyStatusEffect(food))
-            ? Reply.Fail(Codes.Failed, $"StatusService didn't apply \"{food}\".")
-            : Reply.Done;
     }
 }
