@@ -18,6 +18,9 @@ internal static class Clock
     // this short of the day's end
     private const float DayLeftAtLeast = 10f;
 
+    // The timer is a float: much past this much left, a frame's step rounds away and the clock stops
+    private const float LeftAtMost = 100_000f;
+
     /// <summary>Adds seconds to the day or night left, or takes them away when negative.</summary>
     public static Reply Shift(int seconds)
     {
@@ -30,11 +33,13 @@ internal static class Clock
                 // Past a whole day left too: below 0 the timer just counts up longer, and the day's progress
                 // (NormalizedTime) clamps, read only by the holiday event. At none left the game turns to dusk.
                 var floor = clock._currentDayDuration - DayLeftAtLeast;
-                clock._timer = seconds >= 0 ? clock._timer - seconds : Mathf.Max(clock._timer, Mathf.Min(clock._timer - seconds, floor));
+                clock._timer = seconds >= 0
+                    ? Mathf.Max(clock._timer - seconds, clock._currentDayDuration - LeftAtMost)
+                    : Mathf.Max(clock._timer, Mathf.Min(clock._timer - seconds, floor));
                 return Reply.Done;
             case Night:
                 // At 0 the game brings the morning by itself
-                clock._timer = Mathf.Min(clock._timer - seconds, 0f);
+                clock._timer = Mathf.Clamp(clock._timer - seconds, -LeftAtMost, 0f);
                 return Reply.Done;
             default:
                 return Reply.Fail(Codes.NotNow, "Between day and night");

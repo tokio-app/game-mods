@@ -4,7 +4,7 @@
 
 ## Actions
 
-Most need a shift running: at the main menu they answer `not_in_game`. Amounts are 1 to 100,000, and the game's own caps for its viewer effects.
+Most need a shift running: at the main menu they answer `not_in_game`. Amounts are 1 to 100,000,000, but money stops at the game's own 100,000, the time actions at 100,000 s and the other viewer effects at their game caps.
 
 | Action                                       | Amount | What it does                                                                                                             | Game call                                                                                                                         |
 | -------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |

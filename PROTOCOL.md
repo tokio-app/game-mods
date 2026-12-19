@@ -27,7 +27,7 @@ JSON text frames, one object each. Either side ignores fields it doesn't know. A
 
 - `id` is a positive integer, unique per connection.
 - `action` is one of the game's action ids (`games/<game>/README.md`).
-- `amount` comes only for actions that take one: a whole number from 1 to 100,000. The mod ignores it on other actions.
+- `amount` comes only for actions that take one: a whole number from 1 to 100,000,000. The mod ignores it on other actions.
 - `who` (the viewer who set it off, up to 50 characters) and `cause` (what they did, up to 60) come when Tokio has them. They're for the game to show, like the viewer's name in its own notices; the mod trims them and ignores blank ones.
 - A message without a valid `id` gets no reply; the mod logs it.
 
@@ -47,7 +47,7 @@ One reply per request, in any order:
 | ---------------- | ------------------------------------------------------------------------------------------------ |
 | `not_in_game`    | The game isn't where the action can run, like its main menu: the services it needs aren't there. |
 | `unknown_action` | The mod doesn't know the action, or none was given: Tokio is newer than the mod.                 |
-| `bad_amount`     | The action takes an amount and it's missing, not a whole number, or outside 1 to 100,000.        |
+| `bad_amount`     | The action takes an amount and it's missing, not a whole number, or outside 1 to 100,000,000.    |
 | `not_now`        | The game can't do it at the moment, like a scare while one plays.                                |
 | `failed`         | The game threw or refused, likely after a game update. `detail` says what happened.              |
 
