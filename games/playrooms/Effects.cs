@@ -61,7 +61,10 @@ internal static class Effects
         var host = TwitchHost.Instance;
         if (host != null && host._effects != null) return host._effects;
         if (Host == null) return null;
-        return _own ??= new TwitchEffects(Host);
+        if (_own != null) return _own;
+        // Only the game's host loads its rules, and without them its effects run but skip their notice
+        if (TwitchRules.Set == null) TwitchRules.Load();
+        return _own = new TwitchEffects(Host);
     }
 
     public static void Tick()

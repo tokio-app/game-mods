@@ -33,7 +33,7 @@ The foods take the stations' default effect ids (`CoffeeStation.DefaultTierEffec
 
 ### The game's viewer effects
 
-The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These actions queue its effects as that integration does: the game runs one every 1.5 s, caps the amount (`TwitchRules.MaxAmount`) and shows a notice naming `who` and `cause`. The mod queues them in the game's `TwitchHost` while there is one, else in its own `TwitchEffects`, which its behaviour ticks. `Enqueue` refusing (a full queue) answers `not_now`; what an effect can't do then (the holiday event's effects out of season, scares in Cozy) the game says in its notice.
+The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These actions queue its effects as that integration does: the game runs one every 1.5 s, caps the amount (`TwitchRules.MaxAmount`) and shows a notice naming `who` and `cause`. The mod queues them in the game's `TwitchHost` while there is one, else in its own `TwitchEffects`, which its behaviour ticks. Only the host loads the game's Twitch rules, and without them an effect runs but skips its notice and its `[Twitch]` line in the game's log, so the mod loads them (`TwitchRules.Load`) for its own queue. Robots copy a robot vacuum already in the world: with none, the game says it has no room for them. `Enqueue` refusing (a full queue) answers `not_now`; what an effect can't do then (the holiday event's effects out of season, scares in Cozy) the game says in its notice.
 
 | Action              | Amount           | The game's effect |
 | ------------------- | ---------------- | ----------------- |
