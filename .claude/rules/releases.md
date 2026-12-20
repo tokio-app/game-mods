@@ -12,7 +12,7 @@ paths:
 - Each game releases on its own: `<game>-v<version>` (`minecraft-v0.2.4`, `playrooms-v0.1.0`). `release.yml` lists the tag patterns it runs on, so a new game adds its pattern there.
 - The tag must match the game's version (`minecraft/gradle.properties`, or the `version` line of `native/<game>/Cargo.toml`): the workflow fails otherwise.
 - Minecraft publishes `tokio-<version>.jar`, never the `-sources` jar. Tokio and the website pick the jar by that name.
-- A Unity game publishes `tokio-<game>-<version>.zip` holding only `version.dll` (the user's call): two games' bare `version.dll` downloads would land as `version (1).dll`. The workflow renames `tokio_<game>.dll` and refuses a DLL without its marker. Tokio takes only `version.dll` out of the zip.
+- A Unity game publishes `tokio-<game>-<version>.zip` holding only `version.dll` (the user's call): two games' bare `version.dll` downloads would land as `version (1).dll`. The workflow renames `tokio_<game>.dll` and refuses a DLL without its marker. Tokio refuses a zip holding anything else, or a `version.dll` without the game's marker.
 - Every release is published with `--latest`: the newest release carries the newest catalog, and GitHub's "latest" would otherwise follow its own guess. GitHub's latest is still the whole repo's, so nothing links to it for one game: a game's releases are `releases?q=<game>`, and the website picks each game's newest file itself.
 
 ## The catalog (a contract with Tokio)

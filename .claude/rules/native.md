@@ -40,4 +40,4 @@ paths:
 
 ## The marker (a contract with Tokio)
 
-- `main!` embeds `TokioMod/<id>/<version>` (`marker!`) in a `#[used]` static, also passed through `black_box` in DllMain so LTO keeps it. Tokio reads an installed `version.dll` for it to know its version and to never take another mod's `version.dll` for its own (`../tokio`'s `.claude/rules/mod-installs.md`). The release workflow refuses a DLL without it. The version is the crate's, digits and dots only (a test checks it).
+- `main!` embeds `TokioMod/<id>/<version>`, ended by a NUL (`marker!`), in a `#[used]` static, also passed through `black_box` in DllMain so LTO keeps it. Tokio reads an installed `version.dll` for it to know its version and to never take another mod's `version.dll` for its own; it reads the version up to the first byte that can't be in one, so the NUL keeps the linker's next bytes out of it (`../tokio`'s `.claude/rules/mod-installs.md`). The release workflow refuses a DLL without it. The version is the crate's, digits and dots only (a test checks it).

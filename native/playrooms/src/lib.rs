@@ -46,9 +46,9 @@ unsafe extern "C" fn update_hook(this: *mut c_void, method: *const c_void) {
 mod tests {
     #[test]
     fn the_marker_names_the_game_and_its_version() {
-        assert_eq!(super::MARKER, format!("TokioMod/playrooms/{}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(super::MARKER, format!("TokioMod/playrooms/{}\0", env!("CARGO_PKG_VERSION")));
         // What Tokio's reader takes: digits and dots, no pre-release suffix
-        let version = super::MARKER.rsplit('/').next().unwrap();
+        let version = super::MARKER.trim_end_matches('\0').rsplit('/').next().unwrap();
         assert!(!version.is_empty() && version.chars().all(|c| c.is_ascii_digit() || c == '.'), "{version}");
     }
 }

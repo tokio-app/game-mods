@@ -152,11 +152,12 @@ fn address(game: &Game) -> Option<String> {
 }
 
 /// The marker Tokio reads in a version.dll to tell its own mod, and its version, from another
-/// mod's: `TokioMod/<id>/<version>`.
+/// mod's: `TokioMod/<id>/<version>`, ended by a NUL so whatever the linker puts after it can't run
+/// into the version.
 #[macro_export]
 macro_rules! marker {
     ($id:literal) => {
-        concat!("TokioMod/", $id, "/", env!("CARGO_PKG_VERSION"))
+        concat!("TokioMod/", $id, "/", env!("CARGO_PKG_VERSION"), "\0")
     };
 }
 
