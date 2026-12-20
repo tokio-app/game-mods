@@ -1,0 +1,308 @@
+//! Unity's calls the actions share, and the little vector math they need, done here rather than
+//! through the engine.
+
+use super::not_in_game;
+use crate::il2cpp::{arg, field, method, unbox, unbox_bool, Class, Obj};
+use crate::protocol::Reply;
+use std::cell::Cell;
+use std::ptr::null_mut;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vec3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+pub const UP: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+
+impl Vec3 {
+    pub const fn new(x: f32, y: f32, z: f32) -> Vec3 {
+        Vec3 { x, y, z }
+    }
+
+    pub fn add(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x + o.x, self.y + o.y, self.z + o.z)
+    }
+
+    pub fn sub(self, o: Vec3) -> Vec3 {
+        Vec3::new(self.x - o.x, self.y - o.y, self.z - o.z)
+    }
+
+    pub fn scale(self, k: f32) -> Vec3 {
+        Vec3::new(self.x * k, self.y * k, self.z * k)
+    }
+
+    pub fn sqr_len(self) -> f32 {
+        self.x * self.x + self.y * self.y + self.z * self.z
+    }
+
+    // As Unity's: zero for a vector too short to point anywhere
+    pub fn normalized(self) -> Vec3 {
+        let len = self.sqr_len().sqrt();
+        if len > 1e-5 {
+            self.scale(1.0 / len)
+        } else {
+            Vec3::default()
+        }
+    }
+
+    /// Level with the floor, of length 1; forward when it points straight up or down.
+    pub fn flat(self) -> Vec3 {
+        let d = Vec3::new(self.x, 0.0, self.z);
+        if d.sqr_len() < 0.001 {
+            Vec3::new(0.0, 0.0, 1.0)
+        } else {
+            d.normalized()
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Quat {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+impl Quat {
+    pub const IDENTITY: Quat = Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+
+    /// Facing along a level direction, as Quaternion.LookRotation with up being up.
+    pub fn look_flat(d: Vec3) -> Quat {
+        let half = d.x.atan2(d.z) / 2.0;
+        Quat { x: 0.0, y: half.sin(), z: 0.0, w: half.cos() }
+    }
+}
+
+/// Whether a Unity object is there and not destroyed (what `!= null` means for one in C#).
+pub fn alive(obj: Obj) -> bool {
+    if obj.is_null() {
+        return false;
+    }
+    match field!("UnityEngine", "Object", "m_CachedPtr") {
+        Ok(native) => native.get::<usize>(obj) != 0,
+        Err(_) => true,
+    }
+}
+
+/// A game service, found as a MonoBehaviour in the scene: `not_in_game` when it isn't there.
+pub fn service(class: Result<Class, String>) -> Result<Obj, Reply> {
+    let class = class?;
+    let found = find_any(class)?;
+    if alive(found) {
+        Ok(found)
+    } else {
+        Err(not_in_game(&class.name()))
+    }
+}
+
+/// The scene's first object of a type, or null.
+pub fn find_any(class: Class) -> Result<Obj, String> {
+    method!("UnityEngine", "Object", "FindAnyObjectByType", 1, "System.Type")?
+        .call(null_mut(), &mut [class.type_object()])
+}
+
+/// Every object of a type that Unity has loaded, in scenes or not (prefabs), as a managed array.
+pub fn find_all(class: Class) -> Result<Obj, String> {
+    method!("UnityEngine", "Resources", "FindObjectsOfTypeAll", 1)?.call(null_mut(), &mut [class.type_object()])
+}
+
+/// The main camera's transform; none at the main menu or while loading.
+pub fn camera_transform() -> Result<Option<Obj>, String> {
+    let camera = method!("UnityEngine", "Camera", "get_main", 0)?.call(null_mut(), &mut [])?;
+    if !alive(camera) {
+        return Ok(None);
+    }
+    transform(camera).map(Some)
+}
+
+pub fn transform(component: Obj) -> Result<Obj, String> {
+    method!("UnityEngine", "Component", "get_transform", 0)?.call(component, &mut [])
+}
+
+pub fn game_object(component: Obj) -> Result<Obj, String> {
+    method!("UnityEngine", "Component", "get_gameObject", 0)?.call(component, &mut [])
+}
+
+pub fn position(transform: Obj) -> Result<Vec3, String> {
+    unbox(method!("UnityEngine", "Transform", "get_position", 0)?.call(transform, &mut [])?)
+}
+
+pub fn forward(transform: Obj) -> Result<Vec3, String> {
+    unbox(method!("UnityEngine", "Transform", "get_forward", 0)?.call(transform, &mut [])?)
+}
+
+/// Whether a component is in a scene: a prefab asset's scene handle is 0.
+pub fn in_scene(component: Obj) -> Result<bool, String> {
+    let scene = method!("UnityEngine", "GameObject", "get_scene", 0)?.call(game_object(component)?, &mut [])?;
+    Ok(unbox::<i32>(scene)? != 0)
+}
+
+pub fn set_active(game_object: Obj, mut active: bool) -> Result<(), String> {
+    method!("UnityEngine", "GameObject", "SetActive", 1)?.call(game_object, &mut [arg(&mut active)])?;
+    Ok(())
+}
+
+/// Game time in seconds (Time.time), which a pause holds.
+pub fn time() -> Result<f32, String> {
+    unbox(method!("UnityEngine", "Time", "get_time", 0)?.call(null_mut(), &mut [])?)
+}
+
+// Physics.DefaultRaycastLayers and QueryTriggerInteraction.UseGlobal, what the shorter overloads pass
+const DEFAULT_LAYERS: i32 = -5;
+const USE_GLOBAL: i32 = 0;
+
+// RaycastHit's point is its first field; the rest of its 44 bytes isn't read
+#[repr(C)]
+struct Hit {
+    point: Vec3,
+    rest: [u32; 13],
+}
+
+/// Where the line from `a` to `b` first hits something.
+pub fn linecast(mut a: Vec3, mut b: Vec3) -> Result<Option<Vec3>, String> {
+    let mut hit = Hit { point: Vec3::default(), rest: [0; 13] };
+    let (mut layers, mut triggers) = (DEFAULT_LAYERS, USE_GLOBAL);
+    let m = method!(
+        "UnityEngine",
+        "Physics",
+        "Linecast",
+        5,
+        "Vector3",
+        "Vector3",
+        "RaycastHit&",
+        "Int32",
+        "QueryTriggerInteraction"
+    )?;
+    let found =
+        m.call(null_mut(), &mut [arg(&mut a), arg(&mut b), arg(&mut hit), arg(&mut layers), arg(&mut triggers)])?;
+    Ok(unbox_bool(found)?.then_some(hit.point))
+}
+
+/// Where a ray hits something within `max` metres.
+pub fn raycast(mut origin: Vec3, mut direction: Vec3, mut max: f32) -> Result<Option<Vec3>, String> {
+    let mut hit = Hit { point: Vec3::default(), rest: [0; 13] };
+    let (mut layers, mut triggers) = (DEFAULT_LAYERS, USE_GLOBAL);
+    let m = method!(
+        "UnityEngine",
+        "Physics",
+        "Raycast",
+        6,
+        "Vector3",
+        "Vector3",
+        "RaycastHit&",
+        "Single",
+        "Int32",
+        "QueryTriggerInteraction"
+    )?;
+    let found = m.call(
+        null_mut(),
+        &mut [
+            arg(&mut origin),
+            arg(&mut direction),
+            arg(&mut hit),
+            arg(&mut max),
+            arg(&mut layers),
+            arg(&mut triggers),
+        ],
+    )?;
+    Ok(unbox_bool(found)?.then_some(hit.point))
+}
+
+/// A copy of a Unity object (Object.Instantiate); for a component, of its whole game object.
+pub fn instantiate(original: Obj, mut position: Vec3, mut rotation: Quat) -> Result<Obj, String> {
+    let m = method!("UnityEngine", "Object", "Instantiate", 3, "UnityEngine.Object", "Vector3", "Quaternion")?;
+    m.call(null_mut(), &mut [original, arg(&mut position), arg(&mut rotation)])
+}
+
+pub fn set_name(obj: Obj, name: &str) -> Result<(), String> {
+    method!("UnityEngine", "Object", "set_name", 1)?.call(obj, &mut [crate::il2cpp::string(name)])?;
+    Ok(())
+}
+
+/// The first object in `array` that's alive and passes `keep`.
+pub fn first_in(array: Obj, mut keep: impl FnMut(Obj) -> Result<bool, String>) -> Result<Option<Obj>, String> {
+    for i in 0..crate::il2cpp::array_len(array) {
+        let item = crate::il2cpp::array_get(array, i);
+        if alive(item) && keep(item)? {
+            return Ok(Some(item));
+        }
+    }
+    Ok(None)
+}
+
+pub fn class_of(obj: Obj) -> Class {
+    Class::of(obj)
+}
+
+// Random numbers for where balls go; xorshift is plenty, and keeps them off Unity's own sequence
+thread_local! {
+    static SEED: Cell<u64> = Cell::new(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0x9E37_79B9_7F4A_7C15, |d| d.as_nanos() as u64 | 1));
+}
+
+/// A number from 0 to 1.
+pub fn random() -> f32 {
+    SEED.with(|s| {
+        let mut x = s.get();
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        s.set(x);
+        (x >> 40) as f32 / (1u64 << 24) as f32
+    })
+}
+
+pub fn range(min: f32, max: f32) -> f32 {
+    min + random() * (max - min)
+}
+
+/// A point within the unit circle, as (x, y).
+pub fn inside_unit_circle() -> (f32, f32) {
+    loop {
+        let (x, y) = (range(-1.0, 1.0), range(-1.0, 1.0));
+        if x * x + y * y <= 1.0 {
+            return (x, y);
+        }
+    }
+}
+
+pub fn inside_unit_sphere() -> Vec3 {
+    loop {
+        let v = Vec3::new(range(-1.0, 1.0), range(-1.0, 1.0), range(-1.0, 1.0));
+        if v.sqr_len() <= 1.0 {
+            return v;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_flat_turns_forward_onto_the_direction() {
+        // Rotating forward (0, 0, 1) by q gives (2(xz + wy), ..., 1 - 2(x² + y²)) for x = z = 0
+        for d in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-3.0, 0.0, -4.0), Vec3::new(0.0, 0.0, 2.0)] {
+            let q = Quat::look_flat(d);
+            let turned = Vec3::new(2.0 * q.w * q.y, 0.0, 1.0 - 2.0 * q.y * q.y);
+            let want = d.normalized();
+            assert!((turned.x - want.x).abs() < 1e-5 && (turned.z - want.z).abs() < 1e-5, "{d:?}");
+        }
+    }
+
+    #[test]
+    fn randoms_stay_in_range() {
+        for _ in 0..10_000 {
+            let r = random();
+            assert!((0.0..1.0).contains(&r));
+            let (x, y) = inside_unit_circle();
+            assert!(x * x + y * y <= 1.0);
+        }
+    }
+}

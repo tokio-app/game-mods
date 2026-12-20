@@ -1,0 +1,4 @@
+# The C runtime linked in: players may not have the VC++ runtime (the game links its own in too), and
+# the game can't start when version.dll fails to load
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

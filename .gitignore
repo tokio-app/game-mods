@@ -14,3 +14,6 @@ dist/
 
 # agents
 .worktrees/
+
+# Cargo build output
+target/
