@@ -2,15 +2,27 @@
 //! tick. The tick runs on every frame, menus included, so each action checks for a game session.
 
 mod chaos;
+mod timed;
 
 use std::ptr::null_mut;
+use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, Done, Reply, Request, NOT_IN_GAME, UNKNOWN_ACTION};
 use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Obj};
 use tokio_mod_core::unity;
 
-/// Each action id, and whether it takes an amount.
-const ACTIONS: &[(&str, bool)] =
-    &[("money_give", true), ("money_take", true), ("ball_burst", false), ("empty_bag", false)];
+/// Each action id, and whether it takes an amount. The timed ones take seconds.
+const ACTIONS: &[(&str, bool)] = &[
+    ("money_give", true),
+    ("money_take", true),
+    ("ball_burst", false),
+    ("empty_bag", false),
+    ("camera_shake", true),
+    ("spin", false),
+    ("teleport", false),
+    ("cart_kick", false),
+    ("cart_recall", false),
+    ("fly", true),
+];
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
@@ -19,18 +31,31 @@ pub fn catalog() -> Vec<(&'static str, bool)> {
 
 /// Runs one request.
 pub fn run(request: &Request, _: Obj) -> Reply {
+    let seconds = f64::from(request.amount);
     let done = match request.action.as_str() {
         "money_give" => money_give(request.amount),
         "money_take" => money_take(request.amount),
         "ball_burst" => playing().and_then(chaos::ball_burst),
         "empty_bag" => playing().and_then(chaos::empty_bag),
+        "teleport" => playing().and_then(chaos::teleport),
+        "cart_kick" => playing().and_then(chaos::cart_kick),
+        "cart_recall" => playing().and_then(chaos::cart_recall),
+        "camera_shake" => playing().and_then(|s| timed::shake(s, seconds)),
+        "spin" => playing().and_then(timed::spin),
+        "fly" => playing().and_then(|s| timed::fly(s, seconds)),
         id => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
     };
     done.err().unwrap_or(Reply::Done)
 }
 
-/// The work spread over frames: none yet.
-pub fn tick(_: Obj) {}
+/// The timed effects, after the frame's requests ran.
+pub fn tick(_: Obj) {
+    static TIMED: Once = Once::new();
+    // A failure that repeats every frame is logged once
+    if let Err(e) = timed::tick() {
+        TIMED.log(&format!("Timed effects: {e}"));
+    }
+}
 
 fn ui_state(session: Obj) -> Result<i32, String> {
     unbox::<i32>(method!("GolfYard.Gameplay", "GameSession", "get_State", 0)?.call(session, &mut [])?)
@@ -124,6 +149,6 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog.len());
         // Tokio's MOD_ACTIONS.ballpicker
-        assert_eq!(catalog.len(), 4);
+        assert_eq!(catalog.len(), 10);
     }
 }
