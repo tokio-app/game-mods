@@ -9,6 +9,8 @@ pub const NOT_IN_GAME: &str = "not_in_game";
 pub const UNKNOWN_ACTION: &str = "unknown_action";
 pub const BAD_AMOUNT: &str = "bad_amount";
 pub const NOT_NOW: &str = "not_now";
+// The game will take it soon (a jumpscare playing, the player dying, loading): Tokio sends it again
+pub const BUSY: &str = "busy";
 pub const FAILED: &str = "failed";
 
 /// An action Tokio asked for. `amount` is 0 for actions that take none; `who` is the viewer who set

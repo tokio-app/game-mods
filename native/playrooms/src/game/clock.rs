@@ -1,7 +1,7 @@
 //! The shift's countdown. DayTimeService keeps its phase's time in _timer: by day it counts up to
 //! _currentDayDuration, by night up from below to 0, and the HUD shows what's left of either.
 
-use super::{not_now, Done};
+use super::{busy, Done};
 use crate::il2cpp::{field, method, unbox_bool, Obj};
 
 // DayTimeService's phases: 0 day, 1 dusk, 2 night, 3 dawn
@@ -19,7 +19,7 @@ const LEFT_AT_MOST: f32 = 100_000.0;
 pub fn shift(day: Obj, seconds: f32) -> Done {
     let started = method!("TwoPixels.DayTime", "DayTimeService", "get_HasStarted", 0)?.call(day, &mut [])?;
     if !unbox_bool(started)? {
-        return Err(not_now("The day hasn't started"));
+        return Err(busy("The day hasn't started"));
     }
     let timer = field!("TwoPixels.DayTime", "DayTimeService", "_timer")?;
     let now: f32 = timer.get(day);
@@ -30,7 +30,7 @@ pub fn shift(day: Obj, seconds: f32) -> Done {
         }
         // At 0 the game brings the morning by itself
         NIGHT => (now - seconds).clamp(-LEFT_AT_MOST, 0.0),
-        _ => return Err(not_now("Between day and night")),
+        _ => return Err(busy("Between day and night")),
     };
     timer.set(day, next);
     Ok(())

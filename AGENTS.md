@@ -74,7 +74,8 @@ dumps/             the dumper's output (gitignored)
 Native (`native/playrooms`; how it loads and hooks the game is in `games/playrooms/README.md`):
 
 - **Threads:** the socket's thread parses each message (`protocol::parse`) and queues the request (`JOBS`) with its socket's outbox. The per-frame tick on the main thread takes the whole queue, runs each request and puts its reply in the outbox; one sender thread per socket sends them one at a time. WinHTTP allows one receive and one send at once. Only the main thread calls IL2CPP.
-- The tick runs only during a shift (it's DayTimeService's Update). A thread answers `not_in_game` for a request that waited 1 s with no tick, and the tick answers `failed` for one that waited over 9 s.
+- The tick runs only during a shift (it's DayTimeService's Update). A thread answers a request that waited 1 s with no tick: `busy` within 60 s of the last tick (the next shift is loading), else `not_in_game`. The tick answers `failed` for one that waited over 9 s.
+- Before each action the tick asks the game's own busy check (`TwitchEffects.IsBusy`: loading, the day's banner and change, death, a checkpoint) and answers `busy`, which Tokio sends again. Answer `busy` only for what clears by itself soon; `not_now` is final.
 - Managed objects stay in locals within the frame; across frames they're held as GC handles (`il2cpp::Pin`). A raw pointer kept across frames is only compared, to tell a new shift's service from the last.
 - Each lookup (`class!`, `method!`, `field!`) runs once and keeps its result, a missing one too: an action whose game call is gone answers `failed` with the name, the rest keep working. A game exception comes back as `failed` with its text.
 - A panic is caught at each entry from the game (setup, the tick, each request) and on the socket's thread; it never unwinds into the game.

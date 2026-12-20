@@ -3,7 +3,7 @@
 //! during its holiday event (TwitchEffects.Tick drops them otherwise), so each runs at once, as Tick
 //! does when the game isn't busy. Its ball rains are left out: rain_balls and rain_golden are ours.
 
-use super::{not_now, robots, unity, Done};
+use super::{busy, not_now, robots, unity, Done};
 use crate::il2cpp::{arg, class, field, method, read_string, string, unbox, unbox_bool, Obj, Pin};
 use crate::protocol::Request;
 use std::cell::RefCell;
@@ -70,13 +70,6 @@ pub fn run(effect: &Effect, request: &Request, day: Obj) -> Done {
     {
         return Err(not_now("Only in a run of the game's holiday event"));
     }
-    // Death, loading, a day changing: what Tick waits out, in the game's words
-    let mut reason: Obj = null_mut();
-    let busy = method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "IsBusy", 1)?
-        .call(null_mut(), &mut [arg(&mut reason)])?;
-    if unbox_bool(busy)? {
-        return Err(not_now(format!("The game is busy: {}", read_string(reason).unwrap_or_default())));
-    }
     let who = request.who.as_deref().unwrap_or("Tokio");
     let amount = if effect.amount { request.amount.clamp(1, max_amount(effect.action)?.max(1)) } else { 1 };
     // The game's robots are copies of one in the world; with none, the prefab is copied instead
@@ -99,11 +92,11 @@ pub fn run(effect: &Effect, request: &Request, day: Obj) -> Done {
     if outcome == 0 {
         return Ok(());
     }
-    // Retry and Defer are the game's "not yet", which its queue would keep for later
+    // Retry and Defer are the game's "not yet", which its queue would keep for later too
     let last =
         method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "get_LastResult", 0)?.call(effects, &mut [])?;
     let outcome = if outcome == 1 { "Retry" } else { "Defer" };
-    Err(not_now(format!("{outcome}: {}", read_string(last).unwrap_or_default())))
+    Err(busy(format!("{outcome}: {}", read_string(last).unwrap_or_default())))
 }
 
 fn max_amount(mut action: i32) -> Result<i32, String> {

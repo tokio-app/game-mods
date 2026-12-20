@@ -18,12 +18,12 @@ mod queue;
 
 use crate::log::log;
 use connection::Outbox;
-use protocol::{Parsed, Reply, Request, FAILED, NOT_IN_GAME};
+use protocol::{Parsed, Reply, Request, BUSY, FAILED, NOT_IN_GAME};
 use queue::Queue;
 use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 type Hmodule = *mut c_void;
@@ -57,6 +57,9 @@ static JOBS: Queue<Job> = Queue::new();
 
 // No tick for this long means no shift: the main menu or loading
 const NO_SHIFT_AFTER: Duration = Duration::from_secs(1);
+// Nothing ticks while the next shift loads, so this soon after a tick a request waits (busy) for it
+const LOADING_FOR: Duration = Duration::from_secs(60);
+static LAST_TICK: Mutex<Option<Instant>> = Mutex::new(None);
 // Tokio gives up at 10 s, so what waited longer than this mustn't run late
 const MAX_WAIT: Duration = Duration::from_secs(9);
 
@@ -171,10 +174,19 @@ fn setup() {
     // Without ticks nothing takes the queue, so a request that saw none for a second is answered here
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_millis(200));
-        for job in JOBS.take_older_than(NO_SHIFT_AFTER, Instant::now()) {
-            let _ = job.outbox.send(Some(Reply::fail(NOT_IN_GAME, "No shift running").to_json(job.request.id)));
+        let now = Instant::now();
+        for job in JOBS.take_older_than(NO_SHIFT_AFTER, now) {
+            let reply = no_tick_reply(*LAST_TICK.lock().unwrap_or_else(|e| e.into_inner()), now);
+            let _ = job.outbox.send(Some(reply.to_json(job.request.id)));
         }
     });
+}
+
+fn no_tick_reply(last_tick: Option<Instant>, now: Instant) -> Reply {
+    match last_tick {
+        Some(at) if now.saturating_duration_since(at) < LOADING_FOR => Reply::fail(BUSY, "Loading the next shift"),
+        _ => Reply::fail(NOT_IN_GAME, "No shift running"),
+    }
 }
 
 /// Tokio's address from TokioPlayrooms.ini next to the exe, written with the default when missing.
@@ -234,6 +246,7 @@ unsafe extern "C" fn update_hook(this: *mut c_void, method: *const c_void) {
 
 // On the main thread, every frame of a shift
 fn tick(day: *mut c_void) {
+    *LAST_TICK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     for (job, queued) in JOBS.take_all() {
         let reply = if queued.elapsed() > MAX_WAIT {
             Reply::fail(FAILED, format!("The game was busy for over {} s.", MAX_WAIT.as_secs()))
@@ -244,4 +257,22 @@ fn tick(day: *mut c_void) {
         let _ = job.outbox.send(Some(reply.to_json(job.request.id)));
     }
     game::tick(day);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_without_ticks_waits_only_soon_after_a_shift() {
+        let tick = Instant::now();
+        let code = |reply: Reply| match reply {
+            Reply::Fail { code, .. } => code,
+            Reply::Done => "done",
+        };
+        assert_eq!(code(no_tick_reply(Some(tick), tick + Duration::from_secs(5))), BUSY);
+        assert_eq!(code(no_tick_reply(Some(tick), tick + LOADING_FOR)), NOT_IN_GAME);
+        // Before the first shift: the main menu
+        assert_eq!(code(no_tick_reply(None, tick)), NOT_IN_GAME);
+    }
 }

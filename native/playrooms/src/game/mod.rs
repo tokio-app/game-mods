@@ -10,10 +10,11 @@ mod jumpscare;
 mod robots;
 mod unity;
 
-use crate::il2cpp::{class, method, Obj};
+use crate::il2cpp::{arg, class, method, read_string, unbox_bool, Obj};
 use crate::log::Once;
-use crate::protocol::{Reply, Request, FAILED, NOT_IN_GAME, NOT_NOW, UNKNOWN_ACTION};
+use crate::protocol::{Reply, Request, BUSY, FAILED, NOT_IN_GAME, NOT_NOW, UNKNOWN_ACTION};
 use balls::{Kind, Place};
+use std::ptr::null_mut;
 
 /// Each action id, and whether it takes an amount. The game's viewer effects follow (`effects`).
 const ACTIONS: &[(&str, bool)] = &[
@@ -64,10 +65,31 @@ fn not_now(detail: impl Into<String>) -> Reply {
     Reply::fail(NOT_NOW, detail)
 }
 
+fn busy(detail: impl Into<String>) -> Reply {
+    Reply::fail(BUSY, detail)
+}
+
+/// What the game's own Twitch queue waits out: loading, the day's banner and change, death, a
+/// checkpoint. Skipped if a game update took the check away.
+fn game_busy() -> Done {
+    let Ok(is_busy) = method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "IsBusy", 1) else {
+        return Ok(());
+    };
+    let mut reason: Obj = null_mut();
+    if unbox_bool(is_busy.call(null_mut(), &mut [arg(&mut reason)])?)? {
+        return Err(busy(format!("The game is busy: {}", read_string(reason).unwrap_or_default())));
+    }
+    Ok(())
+}
+
 /// Runs one request. `day` is the shift's DayTimeService, whose Update is ticking.
 pub fn run(request: &Request, day: Obj) -> Reply {
+    game_busy().and_then(|()| dispatch(request, day)).err().unwrap_or(Reply::Done)
+}
+
+fn dispatch(request: &Request, day: Obj) -> Done {
     let amount = request.amount;
-    let done = match request.action.as_str() {
+    match request.action.as_str() {
         "rain_balls" => balls::rain(amount, Kind::Plain, Place::InView),
         "rain_balls_around" => balls::rain(amount, Kind::Plain, Place::Around),
         "rain_golden" => balls::rain(amount, Kind::Golden, Place::InView),
@@ -93,8 +115,7 @@ pub fn run(request: &Request, day: Obj) -> Reply {
             Some(effect) => effects::run(effect, request, day),
             None => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
         },
-    };
-    done.err().unwrap_or(Reply::Done)
+    }
 }
 
 fn call(obj: Obj, method: Result<crate::il2cpp::Method, String>) -> Done {

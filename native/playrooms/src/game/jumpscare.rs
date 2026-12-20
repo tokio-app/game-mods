@@ -1,6 +1,6 @@
 //! The creature's scare without the death: it catches the player, plays its scare and is put away.
 
-use super::{not_in_game, not_now, unity, Done};
+use super::{busy, not_in_game, not_now, unity, Done};
 use crate::il2cpp::{arg, class, field, method, unbox_bool, Obj, Pin};
 use crate::log::log;
 use std::cell::RefCell;
@@ -27,9 +27,14 @@ thread_local! {
 
 pub fn start(day: Obj) -> Done {
     if PLAYING.with_borrow(|p| p.is_some()) {
-        return Err(not_now("A jumpscare is already playing."));
+        return Err(busy("A jumpscare is already playing."));
     }
-    unity::service(class!("TwoPixels.Enemy", "EnemyService"))?;
+    let enemies = unity::service(class!("TwoPixels.Enemy", "EnemyService"))?;
+    // The game's busy check sees a death only once the HUD hides, after the death's own scare,
+    // which this one would take over
+    if dying(enemies)? {
+        return Err(busy("The player is dying."));
+    }
     let player = method!("TwoPixels.Player", "PersistentPlayer", "get_Instance", 0)?.call(null_mut(), &mut [])?;
     if !unity::alive(player) {
         return Err(not_in_game("PersistentPlayer"));
@@ -84,13 +89,18 @@ pub fn start(day: Obj) -> Done {
 pub fn kill() -> Done {
     let enemies = unity::service(class!("TwoPixels.Enemy", "EnemyService"))?;
     if PLAYING.with_borrow(|p| p.is_some()) {
-        return Err(not_now("A jumpscare is playing."));
+        return Err(busy("A jumpscare is playing."));
     }
-    if unbox_bool(method!("TwoPixels.Enemy", "EnemyService", "get_IsDeathFlowActive", 0)?.call(enemies, &mut [])?)? {
-        return Err(not_now("The player is already dying."));
+    // Every kill counts: one sent during a death kills again after the respawn
+    if dying(enemies)? {
+        return Err(busy("The player is already dying."));
     }
     method!("TwoPixels.Enemy", "EnemyService", "CatchPlayerOutright", 0)?.call(enemies, &mut [])?;
     Ok(())
+}
+
+fn dying(enemies: Obj) -> Result<bool, String> {
+    unbox_bool(method!("TwoPixels.Enemy", "EnemyService", "get_IsDeathFlowActive", 0)?.call(enemies, &mut [])?)
 }
 
 pub fn tick(day: Obj) -> Result<(), String> {
