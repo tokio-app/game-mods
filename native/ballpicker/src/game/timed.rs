@@ -1,13 +1,45 @@
-//! The effects that last: the camera shaking, the player spinning or flying. One sent while the same
-//! one runs adds its seconds (a spin, its turn) to it.
+//! The effects that last: the camera shaking, the player spinning or flying, and the boosts (upgrades
+//! changed for a while). One sent while the same one runs adds its seconds (a spin, its turn) to it.
 //! Each runs on game time, so the game's pause holds it, and ends on time, or early when the session
 //! ends, so nothing stays on after a quit to the menu.
 
 use super::{player, Done};
 use std::cell::RefCell;
 use std::ffi::c_void;
-use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Method, Obj};
+use tokio_mod_core::protocol::{busy, Reply};
+use tokio_mod_core::runtime::{arg, class, field, method, string, unbox, unbox_bool, Method, Obj};
 use tokio_mod_core::unity::{self, Vec3};
+
+/// One upgrade a boost changes: its effect becomes `factor` times what it was, and at least `min`.
+pub struct Change {
+    upgrade: &'static str,
+    factor: f32,
+    min: f32,
+}
+
+pub struct Boost {
+    pub id: &'static str,
+    changes: &'static [Change],
+}
+
+// The upgrade ids are UpgradeIds' constants, which the game compiles into its own calls.
+// Its effects are absolute: walk_speed is metres per second, collect_speed the seconds between two
+// pickups (lower is faster), collect_amount balls per pickup, backpack the bag's size.
+pub const BOOSTS: &[Boost] = &[
+    Boost { id: "fast_walk", changes: &[Change { upgrade: "walk_speed", factor: 2.0, min: 0.0 }] },
+    Boost { id: "slow_walk", changes: &[Change { upgrade: "walk_speed", factor: 0.4, min: 0.0 }] },
+    Boost {
+        id: "super_collect",
+        changes: &[
+            Change { upgrade: "collect_range", factor: 3.0, min: 0.0 },
+            // Never 0: the collector's cooldown bar divides by it
+            Change { upgrade: "collect_speed", factor: 0.25, min: 0.05 },
+            Change { upgrade: "collect_amount", factor: 3.0, min: 1.0 },
+        ],
+    },
+    // Balls already in it stay: the bag is only full until it ends
+    Boost { id: "tiny_bag", changes: &[Change { upgrade: "backpack", factor: 0.1, min: 1.0 }] },
+];
 
 /// When an effect ends, in game seconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -52,11 +84,12 @@ struct Effects {
     spin: f32,
     // Game time of the last tick, for the spin's steps
     last: f64,
+    boosts: Vec<(&'static Boost, Timer)>,
 }
 
 impl Effects {
     fn idle(&self) -> bool {
-        !self.shake.on() && !self.fly.on() && self.spin <= 0.0
+        !self.shake.on() && !self.fly.on() && self.spin <= 0.0 && self.boosts.is_empty()
     }
 }
 
@@ -110,6 +143,96 @@ pub fn fly(session: Obj, seconds: f64) -> Done {
     Ok(())
 }
 
+fn upgrades(session: Obj) -> Result<Obj, Reply> {
+    let upgrades = method!("GolfYard.Gameplay", "GameSession", "get_Upgrades", 0)?.call(session, &mut [])?;
+    if upgrades.is_null() {
+        return Err(busy("The game session is loading."));
+    }
+    Ok(upgrades)
+}
+
+pub fn boost(session: Obj, boost: &'static Boost, seconds: f64) -> Done {
+    let upgrades = upgrades(session)?;
+    for change in boost.changes {
+        let has =
+            method!("GolfYard.Gameplay", "UpgradeService", "Has", 1)?.call(upgrades, &mut [string(change.upgrade)])?;
+        if !unbox_bool(has)? {
+            return Err(format!("The game has no upgrade \"{}\"", change.upgrade).into());
+        }
+    }
+    let now = begin(session)?;
+    let running = ON.with_borrow_mut(|on| {
+        let same = on.boosts.iter_mut().find(|(b, _)| b.id == boost.id);
+        same.map(|(_, timer)| timer.add(now, seconds)).is_some()
+    });
+    if running {
+        return Ok(());
+    }
+    // Another boost of the same upgrade (a fast walk during a slow one) ends: the new one replaces it
+    let clashing: Vec<&Boost> = ON.with_borrow_mut(|on| {
+        let (clash, keep) = std::mem::take(&mut on.boosts).into_iter().partition(|(b, _)| clashes(b, boost));
+        on.boosts = keep;
+        clash.into_iter().map(|(b, _)| b).collect()
+    });
+    for old in clashing {
+        clear(upgrades, old)?;
+    }
+    for change in boost.changes {
+        let natural = natural(session, upgrades, change.upgrade)?;
+        let mut value = (natural * change.factor).max(change.min);
+        method!("GolfYard.Gameplay", "UpgradeService", "SetCheatOverride", 2)?
+            .call(upgrades, &mut [string(change.upgrade), arg(&mut value)])?;
+    }
+    apply(session)?;
+    let mut timer = Timer::default();
+    timer.add(now, seconds);
+    ON.with_borrow_mut(|on| on.boosts.push((boost, timer)));
+    Ok(())
+}
+
+fn clashes(a: &Boost, b: &Boost) -> bool {
+    a.changes.iter().any(|x| b.changes.iter().any(|y| x.upgrade == y.upgrade))
+}
+
+/// What the upgrade's effect is without a boost. The range the game uses is never under its config's,
+/// so a boost starts from what it uses.
+fn natural(session: Obj, upgrades: Obj, upgrade: &str) -> Result<f32, String> {
+    if upgrade == "collect_range" {
+        let range = method!("GolfYard.Gameplay", "GameSession", "get_CollectRangeEffective", 0)?;
+        return unbox(range.call(session, &mut [])?);
+    }
+    unbox(method!("GolfYard.Gameplay", "UpgradeService", "GetEffect", 1)?.call(upgrades, &mut [string(upgrade)])?)
+}
+
+fn clear(upgrades: Obj, boost: &Boost) -> Result<(), String> {
+    for change in boost.changes {
+        method!("GolfYard.Gameplay", "UpgradeService", "ClearCheatOverride", 1)?
+            .call(upgrades, &mut [string(change.upgrade)])?;
+    }
+    Ok(())
+}
+
+/// Puts the effects in place: the walk speed, the bag's size, the collector's range.
+fn apply(session: Obj) -> Result<(), String> {
+    method!("GolfYard.Gameplay", "GameSession", "ApplyUpgradeEffects", 0)?.call(session, &mut [])?;
+    Ok(())
+}
+
+/// Puts the upgrades' own effects back after these boosts.
+fn end_boosts(session: Obj, boosts: &[&Boost]) -> Result<(), String> {
+    if boosts.is_empty() {
+        return Ok(());
+    }
+    let upgrades = method!("GolfYard.Gameplay", "GameSession", "get_Upgrades", 0)?.call(session, &mut [])?;
+    if upgrades.is_null() {
+        return Ok(());
+    }
+    for boost in boosts {
+        clear(upgrades, boost)?;
+    }
+    apply(session)
+}
+
 /// The camera's shake at a time: a few sines, so it wobbles instead of jumping, within ±SHAKE.
 fn shake_angles(t: f64) -> Vec3 {
     let wave = |a: f64, b: f64, phase: f64| ((t * a + phase).sin() * 0.6 + (t * b + phase).sin() * 0.4) as f32;
@@ -155,15 +278,24 @@ pub fn tick() -> Result<(), String> {
     let now = now()?;
     let finale = super::ui_state(session)? == field!("GolfYard.Gameplay", "UiState", "Finale")?.get_static::<i32>();
     let player: Obj = field!("GolfYard.Gameplay", "GameSession", "player")?.get(session);
-    let (shake_ended, fly_ended, shaking, flying_on, step) = ON.with_borrow_mut(|on| {
+    let (shake_ended, fly_ended, shaking, flying_on, step, ended_boosts) = ON.with_borrow_mut(|on| {
         let step = spin_step(on.spin, now - on.last);
         on.last = now;
         let (shake_ended, fly_ended) = (on.shake.ended(now), on.fly.ended(now));
         let step = if finale { 0.0 } else { step };
         on.spin -= step;
-        (shake_ended, fly_ended, on.shake.on(), on.fly.on(), step)
+        let mut ended = Vec::new();
+        on.boosts.retain_mut(|(b, timer)| {
+            let done = timer.ended(now);
+            if done {
+                ended.push(*b);
+            }
+            !done
+        });
+        (shake_ended, fly_ended, on.shake.on(), on.fly.on(), step, ended)
     });
 
+    end_boosts(session, &ended_boosts)?;
     if !unity::alive(player) {
         return Ok(());
     }
@@ -200,6 +332,7 @@ pub fn tick() -> Result<(), String> {
 
 /// Undoes every effect still on in a session that's still there.
 fn end_all(session: Obj, on: Effects) -> Result<(), String> {
+    end_boosts(session, &on.boosts.iter().map(|(b, _)| *b).collect::<Vec<_>>())?;
     let player: Obj = field!("GolfYard.Gameplay", "GameSession", "player")?.get(session);
     if unity::alive(player) {
         if on.shake.on() {
@@ -263,5 +396,18 @@ mod tests {
             assert!(a.x.abs() <= SHAKE && a.y.abs() <= SHAKE && a.z.abs() <= SHAKE * 0.5, "{a:?}");
         }
         assert_ne!(shake_angles(0.5), shake_angles(0.6));
+    }
+
+    #[test]
+    fn boosts_of_the_same_upgrade_clash() {
+        let by = |id: &str| BOOSTS.iter().find(|b| b.id == id).unwrap();
+        assert!(clashes(by("fast_walk"), by("slow_walk")));
+        assert!(!clashes(by("fast_walk"), by("tiny_bag")));
+        assert!(!clashes(by("super_collect"), by("tiny_bag")));
+        for b in BOOSTS {
+            for c in b.changes {
+                assert!(c.factor > 0.0 && c.min >= 0.0, "{}", b.id);
+            }
+        }
     }
 }

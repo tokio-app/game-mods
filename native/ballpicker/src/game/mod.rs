@@ -22,6 +22,10 @@ const ACTIONS: &[(&str, bool)] = &[
     ("cart_kick", false),
     ("cart_recall", false),
     ("fly", true),
+    ("fast_walk", true),
+    ("slow_walk", true),
+    ("super_collect", true),
+    ("tiny_bag", true),
 ];
 
 /// Every action id Tokio may send, and whether it takes an amount.
@@ -43,7 +47,10 @@ pub fn run(request: &Request, _: Obj) -> Reply {
         "camera_shake" => playing().and_then(|s| timed::shake(s, seconds)),
         "spin" => playing().and_then(timed::spin),
         "fly" => playing().and_then(|s| timed::fly(s, seconds)),
-        id => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
+        id => match timed::BOOSTS.iter().find(|b| b.id == id) {
+            Some(boost) => playing().and_then(|s| timed::boost(s, boost, seconds)),
+            None => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
+        },
     };
     done.err().unwrap_or(Reply::Done)
 }
@@ -149,6 +156,13 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog.len());
         // Tokio's MOD_ACTIONS.ballpicker
-        assert_eq!(catalog.len(), 10);
+        assert_eq!(catalog.len(), 14);
+    }
+
+    #[test]
+    fn every_boost_is_in_the_catalog_with_seconds() {
+        for boost in super::timed::BOOSTS {
+            assert!(super::catalog().contains(&(boost.id, true)), "{}", boost.id);
+        }
     }
 }
