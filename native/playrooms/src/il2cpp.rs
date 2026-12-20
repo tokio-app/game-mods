@@ -61,9 +61,10 @@ api! {
     string_length: fn(Obj) -> i32;
     field_get_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_set_value: fn(Obj, Ptr, *mut c_void) -> ();
-    gchandle_new: fn(Obj, bool) -> u32;
-    gchandle_get_target: fn(u32) -> Obj;
-    gchandle_free: fn(u32) -> ();
+    // A handle is a pointer into the runtime's handle table: a u32 cut it in half
+    gchandle_new: fn(Obj, bool) -> usize;
+    gchandle_get_target: fn(usize) -> Obj;
+    gchandle_free: fn(usize) -> ();
     format_exception: fn(Obj, *mut c_char, i32) -> ();
     array_length: fn(Obj) -> u32;
 }
@@ -275,7 +276,7 @@ pub fn array_len(array: Obj) -> usize {
 }
 
 /// A managed object kept across frames: the collector won't take it while the handle lives.
-pub struct Pin(u32);
+pub struct Pin(usize);
 
 impl Pin {
     pub fn new(obj: Obj) -> Pin {
