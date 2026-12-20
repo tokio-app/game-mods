@@ -2,7 +2,7 @@
 //! through the engine.
 
 use crate::protocol::{not_in_game, Reply};
-use crate::runtime::{arg, field, method, unbox, unbox_bool, Class, Obj};
+use crate::runtime::{arg, field, find_class, method, unbox, unbox_bool, Class, Obj, Pin};
 use std::cell::Cell;
 use std::ptr::null_mut;
 
@@ -110,6 +110,27 @@ pub fn find_any(class: Class) -> Result<Obj, String> {
 /// Every object of a type that Unity has loaded, in scenes or not (prefabs), as a managed array.
 pub fn find_all(class: Class) -> Result<Obj, String> {
     method!("UnityEngine", "Resources", "FindObjectsOfTypeAll", 1)?.call(null_mut(), &mut [class.type_object()])
+}
+
+/// Has Unity call `tick` on the main thread once a frame from now on, before it renders
+/// (Application.onBeforeRender), menus and loading screens included. Mono only: the delegate wraps
+/// the native function (Marshal.GetDelegateForFunctionPointer).
+pub fn call_each_frame(tick: unsafe extern "system" fn()) -> Result<(), String> {
+    let action = find_class("UnityEngine.Events", "UnityAction")?;
+    let mut function = tick as usize;
+    let delegate = method!(
+        "System.Runtime.InteropServices",
+        "Marshal",
+        "GetDelegateForFunctionPointer",
+        2,
+        "IntPtr",
+        "System.Type"
+    )?
+    .call(null_mut(), &mut [arg(&mut function), action.type_object()])?;
+    method!("UnityEngine", "Application", "add_onBeforeRender", 1)?.call(null_mut(), &mut [delegate])?;
+    // The event holds it too; the handle, never freed, makes sure the collector never takes it
+    Pin::new(delegate);
+    Ok(())
 }
 
 /// The main camera's transform; none at the main menu or while loading.

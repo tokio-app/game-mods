@@ -42,10 +42,12 @@ macro_rules! api {
 }
 
 mod il2cpp;
+mod mono;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Backend {
     Il2cpp,
+    Mono,
 }
 
 static BACKEND: OnceLock<Backend> = OnceLock::new();
@@ -55,6 +57,7 @@ macro_rules! rt {
     ($f:ident($($a:expr),*)) => {
         match BACKEND.get().expect("the runtime used before init") {
             Backend::Il2cpp => il2cpp::$f($($a),*),
+            Backend::Mono => mono::$f($($a),*),
         }
     };
 }
@@ -66,6 +69,7 @@ macro_rules! rt {
 pub unsafe fn init(backend: Backend, module: *mut c_void) -> Result<(), String> {
     match backend {
         Backend::Il2cpp => il2cpp::init(module)?,
+        Backend::Mono => mono::init(module)?,
     }
     let _ = BACKEND.set(backend);
     Ok(())
