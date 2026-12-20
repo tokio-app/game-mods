@@ -26,6 +26,11 @@ Each one needs a game session: without a `GolfYard.Gameplay.GameSession` in the 
 
 ## Checked in the game
 
-Nothing yet.
+Checked on 2026-12-20 against the game with a stand-in for Tokio:
 
-To check first: the log says `Tokio for Ball Picker 0.1.0.`, then `Ticking on the game's frames.` and, with Tokio's Ball Picker on, `Connected to Tokio at ws://127.0.0.1:37893/ballpicker.`; the actions answer `not_in_game` at the main menu; in a session `money_give` and `money_take` change the money; no GC or thread errors in `Player.log`.
+- It loads on Mono: the log says `Tokio for Ball Picker 0.1.0.`, connects, and says `Ticking on the game's frames.` about 13 s after the game starts, from `Application.onBeforeRender`. No exceptions or thread errors in `Player.log`.
+- In a session, `money_give` and `money_take` answered `ok`, 80 times in a row alternating $1 each way.
+- At the main menu they answer `not_in_game`: there's no `GameSession` there at all, so the `UiState.MainMenu` reading after it hasn't been needed yet.
+- Before the first tick, the watchdog answers `not_in_game` ("The game isn't running its frames").
+
+Still to check: that the money on screen changes by the amounts (the replies only say the game took them), and `money_take` with more than the balance (it takes what's there; not tried on a real save, since it would empty it).
