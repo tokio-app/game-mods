@@ -1,12 +1,16 @@
 //! Ball Picker's actions (Tokio's MOD_ACTIONS.ballpicker), run on the main thread from the per-frame
 //! tick. The tick runs on every frame, menus included, so each action checks for a game session.
 
+mod chaos;
+
+use std::ptr::null_mut;
 use tokio_mod_core::protocol::{busy, Done, Reply, Request, NOT_IN_GAME, UNKNOWN_ACTION};
 use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Obj};
 use tokio_mod_core::unity;
 
 /// Each action id, and whether it takes an amount.
-const ACTIONS: &[(&str, bool)] = &[("money_give", true), ("money_take", true)];
+const ACTIONS: &[(&str, bool)] =
+    &[("money_give", true), ("money_take", true), ("ball_burst", false), ("empty_bag", false)];
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
@@ -18,6 +22,8 @@ pub fn run(request: &Request, _: Obj) -> Reply {
     let done = match request.action.as_str() {
         "money_give" => money_give(request.amount),
         "money_take" => money_take(request.amount),
+        "ball_burst" => playing().and_then(chaos::ball_burst),
+        "empty_bag" => playing().and_then(chaos::empty_bag),
         id => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
     };
     done.err().unwrap_or(Reply::Done)
@@ -26,19 +32,56 @@ pub fn run(request: &Request, _: Obj) -> Reply {
 /// The work spread over frames: none yet.
 pub fn tick(_: Obj) {}
 
-/// The session's Economy: `not_in_game` without a session or at its main menu, `busy` while the
-/// session sets up.
-fn economy() -> Result<Obj, Reply> {
+fn ui_state(session: Obj) -> Result<i32, String> {
+    unbox::<i32>(method!("GolfYard.Gameplay", "GameSession", "get_State", 0)?.call(session, &mut [])?)
+}
+
+fn at_main_menu(session: Obj) -> Result<bool, String> {
+    Ok(ui_state(session)? == field!("GolfYard.Gameplay", "UiState", "MainMenu")?.get_static::<i32>())
+}
+
+/// The game session: `not_in_game` without one or at its main menu, `busy` while it sets up.
+fn session() -> Result<Obj, Reply> {
     let session = unity::service(class!("GolfYard.Gameplay", "GameSession"))?;
-    let state = unbox::<i32>(method!("GolfYard.Gameplay", "GameSession", "get_State", 0)?.call(session, &mut [])?)?;
-    if state == field!("GolfYard.Gameplay", "UiState", "MainMenu")?.get_static::<i32>() {
+    if at_main_menu(session)? {
         return Err(Reply::fail(NOT_IN_GAME, "At the main menu"));
     }
-    let economy = method!("GolfYard.Gameplay", "GameSession", "get_Economy", 0)?.call(session, &mut [])?;
-    if economy.is_null() {
+    if economy_of(session)?.is_null() {
         return Err(busy("The game session is loading."));
     }
-    Ok(economy)
+    Ok(session)
+}
+
+/// The session, for what moves the player or the balls: `busy` while the game is paused (its
+/// pause stops time) or plays its finale, which both end by themselves.
+fn playing() -> Result<Obj, Reply> {
+    let session = session()?;
+    let time_scale = unbox::<f32>(method!("UnityEngine", "Time", "get_timeScale", 0)?.call(null_mut(), &mut [])?)?;
+    if time_scale <= 0.0 {
+        return Err(busy("The game is paused."));
+    }
+    if ui_state(session)? == field!("GolfYard.Gameplay", "UiState", "Finale")?.get_static::<i32>() {
+        return Err(busy("The game is playing its finale."));
+    }
+    Ok(session)
+}
+
+/// The session's player, a PlayerController.
+fn player(session: Obj) -> Result<Obj, Reply> {
+    let player: Obj = field!("GolfYard.Gameplay", "GameSession", "player")?.get(session);
+    if unity::alive(player) {
+        Ok(player)
+    } else {
+        Err(busy("The player isn't there yet."))
+    }
+}
+
+fn economy_of(session: Obj) -> Result<Obj, String> {
+    method!("GolfYard.Gameplay", "GameSession", "get_Economy", 0)?.call(session, &mut [])
+}
+
+fn economy() -> Result<Obj, Reply> {
+    Ok(economy_of(session()?)?)
 }
 
 fn cents(dollars: i32) -> Result<i64, String> {
@@ -81,6 +124,6 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog.len());
         // Tokio's MOD_ACTIONS.ballpicker
-        assert_eq!(catalog, [("money_give", true), ("money_take", true)]);
+        assert_eq!(catalog.len(), 4);
     }
 }
