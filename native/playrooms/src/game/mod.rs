@@ -8,13 +8,13 @@ mod effects;
 mod foods;
 mod jumpscare;
 mod robots;
-mod unity;
 
-use crate::il2cpp::{arg, class, method, read_string, unbox_bool, Obj};
-use crate::log::Once;
-use crate::protocol::{Reply, Request, BUSY, FAILED, NOT_IN_GAME, NOT_NOW, UNKNOWN_ACTION};
 use balls::{Kind, Place};
 use std::ptr::null_mut;
+use tokio_mod_core::log::Once;
+use tokio_mod_core::protocol::{busy, not_in_game, not_now, Done, Reply, Request, UNKNOWN_ACTION};
+use tokio_mod_core::runtime::{arg, class, method, read_string, unbox_bool, Obj};
+use tokio_mod_core::unity;
 
 /// Each action id, and whether it takes an amount. The game's viewer effects follow (`effects`).
 const ACTIONS: &[(&str, bool)] = &[
@@ -45,28 +45,6 @@ const ACTIONS: &[(&str, bool)] = &[
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
     ACTIONS.iter().copied().chain(effects::CATALOG.iter().map(|e| (e.id, e.amount))).collect()
-}
-
-/// What an action ends with: done, or the reply that says why not.
-type Done = Result<(), Reply>;
-
-// The game threw or a call it needs is missing
-impl From<String> for Reply {
-    fn from(detail: String) -> Reply {
-        Reply::fail(FAILED, detail)
-    }
-}
-
-fn not_in_game(what: &str) -> Reply {
-    Reply::fail(NOT_IN_GAME, format!("{what} missing"))
-}
-
-fn not_now(detail: impl Into<String>) -> Reply {
-    Reply::fail(NOT_NOW, detail)
-}
-
-fn busy(detail: impl Into<String>) -> Reply {
-    Reply::fail(BUSY, detail)
 }
 
 /// What the game's own Twitch queue waits out: loading, the day's banner and change, death, a
@@ -118,7 +96,7 @@ fn dispatch(request: &Request, day: Obj) -> Done {
     }
 }
 
-fn call(obj: Obj, method: Result<crate::il2cpp::Method, String>) -> Done {
+fn call(obj: Obj, method: Result<tokio_mod_core::runtime::Method, String>) -> Done {
     method?.call(obj, &mut [])?;
     Ok(())
 }

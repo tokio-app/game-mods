@@ -1,10 +1,10 @@
 //! Viewer robots without one in the world: the game's own effect copies a robot vacuum already there
 //! (TwitchEffects.FindRobotPrefab), so with none the loaded prefab is copied instead, as SpawnRobot does.
 
-use super::unity::{self, Quat, Vec3};
 use super::{not_in_game, not_now, Done};
-use crate::il2cpp::{arg, class, field, method, string, unbox, unbox_bool, Class, Obj};
 use std::ptr::null_mut;
+use tokio_mod_core::runtime::{arg, class, field, method, string, unbox, unbox_bool, Class, Obj};
+use tokio_mod_core::unity::{self, Quat, Vec3};
 
 fn all_robots() -> Result<Obj, String> {
     unity::find_all(class!("TwoPixels.Ball", "RobotVacuum")?)
@@ -19,8 +19,8 @@ pub fn spawn(effects: Obj, count: i32, who: &str) -> Done {
     let robots = all_robots()?;
     // The last one that isn't in a scene: a prefab
     let mut prefab = null_mut();
-    for i in 0..crate::il2cpp::array_len(robots) {
-        let robot = crate::il2cpp::array_get(robots, i);
+    for i in 0..tokio_mod_core::runtime::array_len(robots) {
+        let robot = tokio_mod_core::runtime::array_get(robots, i);
         if unity::alive(robot) && !unity::in_scene(robot)? {
             prefab = robot;
         }

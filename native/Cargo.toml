@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["core", "playrooms"]
+
+[profile.release]
+opt-level = 2
+lto = true
+codegen-units = 1

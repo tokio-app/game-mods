@@ -9,6 +9,12 @@ pub struct Queue<T> {
     items: Mutex<VecDeque<(T, Instant)>>,
 }
 
+impl<T> Default for Queue<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T> Queue<T> {
     pub const fn new() -> Self {
         Queue { items: Mutex::new(VecDeque::new()) }

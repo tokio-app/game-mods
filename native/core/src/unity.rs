@@ -1,9 +1,8 @@
 //! Unity's calls the actions share, and the little vector math they need, done here rather than
 //! through the engine.
 
-use super::not_in_game;
-use crate::il2cpp::{arg, field, method, unbox, unbox_bool, Class, Obj};
-use crate::protocol::Reply;
+use crate::protocol::{not_in_game, Reply};
+use crate::runtime::{arg, field, method, unbox, unbox_bool, Class, Obj};
 use std::cell::Cell;
 use std::ptr::null_mut;
 
@@ -17,6 +16,8 @@ pub struct Vec3 {
 
 pub const UP: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
 
+// Plain methods: the actions chain them (`a.add(b).scale(k)`) without importing std::ops
+#[allow(clippy::should_implement_trait)]
 impl Vec3 {
     pub const fn new(x: f32, y: f32, z: f32) -> Vec3 {
         Vec3 { x, y, z }
@@ -220,14 +221,14 @@ pub fn instantiate(original: Obj, mut position: Vec3, mut rotation: Quat) -> Res
 }
 
 pub fn set_name(obj: Obj, name: &str) -> Result<(), String> {
-    method!("UnityEngine", "Object", "set_name", 1)?.call(obj, &mut [crate::il2cpp::string(name)])?;
+    method!("UnityEngine", "Object", "set_name", 1)?.call(obj, &mut [crate::runtime::string(name)])?;
     Ok(())
 }
 
 /// The first object in `array` that's alive and passes `keep`.
 pub fn first_in(array: Obj, mut keep: impl FnMut(Obj) -> Result<bool, String>) -> Result<Option<Obj>, String> {
-    for i in 0..crate::il2cpp::array_len(array) {
-        let item = crate::il2cpp::array_get(array, i);
+    for i in 0..crate::runtime::array_len(array) {
+        let item = crate::runtime::array_get(array, i);
         if alive(item) && keep(item)? {
             return Ok(Some(item));
         }

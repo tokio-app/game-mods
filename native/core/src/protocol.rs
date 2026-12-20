@@ -46,6 +46,28 @@ impl Reply {
     }
 }
 
+/// What an action ends with: done, or the reply that says why not.
+pub type Done = Result<(), Reply>;
+
+// The game threw or a call it needs is missing
+impl From<String> for Reply {
+    fn from(detail: String) -> Reply {
+        Reply::fail(FAILED, detail)
+    }
+}
+
+pub fn not_in_game(what: &str) -> Reply {
+    Reply::fail(NOT_IN_GAME, format!("{what} missing"))
+}
+
+pub fn not_now(detail: impl Into<String>) -> Reply {
+    Reply::fail(NOT_NOW, detail)
+}
+
+pub fn busy(detail: impl Into<String>) -> Reply {
+    Reply::fail(BUSY, detail)
+}
+
 /// What one message from Tokio asks for.
 #[derive(Debug, PartialEq)]
 pub enum Parsed {

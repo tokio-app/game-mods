@@ -1,11 +1,11 @@
 //! The creature's scare without the death: it catches the player, plays its scare and is put away.
 
 use super::{busy, not_in_game, not_now, unity, Done};
-use crate::il2cpp::{arg, class, field, method, unbox_bool, Obj, Pin};
-use crate::log::log;
 use std::cell::RefCell;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
+use tokio_mod_core::log;
+use tokio_mod_core::runtime::{arg, class, field, method, unbox_bool, Obj, Pin};
 
 // An interrupted scare never ends its sequence. Real time, so a pause doesn't hold it.
 const RELEASE_AFTER: Duration = Duration::from_secs(15);

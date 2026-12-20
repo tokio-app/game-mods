@@ -5,12 +5,11 @@ edition = "2021"
 license = "MIT"
 publish = false
 
-# The game loads it as version.dll from its folder, the way it loads Windows' own
+# Shipped as version.dll, the name the game loads from its folder; the release renames it, since two
+# cdylibs named version would overwrite each other in the workspace's target folder
 [lib]
-name = "version"
+name = "tokio_playrooms"
 crate-type = ["cdylib"]
 
-[profile.release]
-opt-level = 2
-lto = true
-codegen-units = 1
+[dependencies]
+tokio-mod-core = { path = "../core" }

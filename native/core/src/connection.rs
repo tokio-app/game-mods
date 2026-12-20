@@ -2,7 +2,8 @@
 //! every 5 s while Tokio isn't there, hands each message to the game and sends the replies back.
 //! A receive and a send may run at once on different threads; each socket has one sender thread.
 
-use crate::log::{log, Once};
+use crate::log;
+use crate::log::Once;
 use crate::protocol::SUBPROTOCOL;
 use std::ffi::c_void;
 use std::sync::mpsc::{channel, Sender};

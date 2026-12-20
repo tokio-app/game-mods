@@ -1,0 +1,314 @@
+//! The game's managed runtime, IL2CPP or Mono, behind one API: classes, methods and fields looked up
+//! by name, calls, GC handles. The loader picks the backend by which init function Unity asks for,
+//! so game code doesn't know which one runs. Main thread only: both garbage collectors stop the
+//! game when a thread they don't know touches managed memory.
+//!
+//! Both collectors are Boehm: they don't move objects and scan the main thread's stack, not Rust's
+//! heap. So managed pointers live in locals within the frame that got them, and anything kept
+//! across frames is held through a GC handle (`Pin`).
+
+// Objects and the runtime's metadata come from the runtime and go back to it, as through its own C
+// API: marking every call unsafe would only spread `unsafe` over the game code
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::OnceLock;
+
+pub type Obj = *mut c_void;
+type Ptr = *const c_void;
+
+// A runtime's C API, each function looked up by name in its DLL
+macro_rules! api {
+    ($prefix:literal, $dll:literal, $($name:ident: fn($($arg:ty),*) -> $ret:ty;)*) => {
+        pub struct Api {
+            $(pub $name: unsafe extern "C" fn($($arg),*) -> $ret,)*
+        }
+
+        impl Api {
+            pub unsafe fn load(module: *mut std::ffi::c_void) -> Result<Api, String> {
+                Ok(Api {
+                    $($name: {
+                        let name = concat!($prefix, stringify!($name), "\0");
+                        let f = crate::GetProcAddress(module, name.as_ptr() as *const std::ffi::c_char);
+                        if f.is_null() {
+                            return Err(format!("{} has no {}", $dll, name.trim_end_matches('\0')));
+                        }
+                        std::mem::transmute::<*mut std::ffi::c_void, unsafe extern "C" fn($($arg),*) -> $ret>(f)
+                    },)*
+                })
+            }
+        }
+    };
+}
+
+mod il2cpp;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Backend {
+    Il2cpp,
+}
+
+static BACKEND: OnceLock<Backend> = OnceLock::new();
+
+// The same function of whichever backend runs
+macro_rules! rt {
+    ($f:ident($($a:expr),*)) => {
+        match BACKEND.get().expect("the runtime used before init") {
+            Backend::Il2cpp => il2cpp::$f($($a),*),
+        }
+    };
+}
+
+/// Loads the runtime's functions from its DLL (GameAssembly.dll, or mono-2.0-bdwgc.dll).
+///
+/// # Safety
+/// `module` is that DLL's handle.
+pub unsafe fn init(backend: Backend, module: *mut c_void) -> Result<(), String> {
+    match backend {
+        Backend::Il2cpp => il2cpp::init(module)?,
+    }
+    let _ = BACKEND.set(backend);
+    Ok(())
+}
+
+// Pointers to the runtime's metadata, which never moves or goes away
+#[derive(Clone, Copy)]
+pub struct Class(Ptr);
+#[derive(Clone, Copy)]
+pub struct Method(Ptr);
+#[derive(Clone, Copy)]
+pub struct Field(Ptr);
+unsafe impl Send for Class {}
+unsafe impl Sync for Class {}
+unsafe impl Send for Method {}
+unsafe impl Sync for Method {}
+unsafe impl Send for Field {}
+unsafe impl Sync for Field {}
+
+fn cstr(s: &str) -> CString {
+    CString::new(s).expect("no NUL in names")
+}
+
+unsafe fn text(p: *const c_char) -> String {
+    if p.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(p).to_string_lossy().into_owned()
+    }
+}
+
+/// A class by namespace and name, in any of the game's assemblies.
+pub fn find_class(namespace: &str, name: &str) -> Result<Class, String> {
+    let class = unsafe { rt!(find_class(&cstr(namespace), &cstr(name))) };
+    if class.is_null() {
+        Err(format!("The game has no {namespace}.{name}"))
+    } else {
+        Ok(Class(class))
+    }
+}
+
+impl Class {
+    pub fn of(obj: Obj) -> Class {
+        Class(unsafe { rt!(object_class(obj)) })
+    }
+
+    pub fn name(self) -> String {
+        unsafe { text(rt!(class_name(self.0))) }
+    }
+
+    /// A method of this class itself, by name and parameter count. `params`, when not empty, picks
+    /// an overload by the ends of its parameters' type names (`"Vector3"`, `"RaycastHit&"`).
+    pub fn method(self, name: &str, count: u32, params: &[&str]) -> Result<Method, String> {
+        unsafe {
+            let mut iter: *mut c_void = std::ptr::null_mut();
+            loop {
+                let m = rt!(methods(self.0, &mut iter));
+                if m.is_null() {
+                    break;
+                }
+                if text(rt!(method_name(m))) != name {
+                    continue;
+                }
+                let types = rt!(method_params(m));
+                if types.len() != count as usize || rt!(method_is_generic(m)) {
+                    continue;
+                }
+                let fits = params.iter().zip(&types).all(|(want, &t)| {
+                    let got = rt!(type_name(t));
+                    got == *want || got.ends_with(&format!(".{want}"))
+                });
+                if fits {
+                    return Ok(Method(m));
+                }
+            }
+        }
+        Err(format!("The game has no {}.{name} with {count} parameters", self.name()))
+    }
+
+    /// A field of this class or of a class it derives from.
+    pub fn field(self, name: &str) -> Result<Field, String> {
+        let f = unsafe { rt!(field(self.0, &cstr(name))) };
+        if f.is_null() {
+            Err(format!("The game has no {}.{name}", self.name()))
+        } else {
+            Ok(Field(f))
+        }
+    }
+
+    /// The class's System.Type, for Unity's lookups.
+    pub fn type_object(self) -> Obj {
+        unsafe { rt!(type_object(self.0)) }
+    }
+
+    /// A new object, its constructor not run yet.
+    pub fn new_object(self) -> Obj {
+        unsafe { rt!(new_object(self.0)) }
+    }
+}
+
+impl Method {
+    /// Where an IL2CPP MethodInfo keeps the method's code pointer: its first field. IL2CPP only.
+    pub fn code_slot(self) -> *mut usize {
+        self.0 as *mut usize
+    }
+
+    /// The class of the method's parameter `index` (like the `List<BallSpot>` a method fills).
+    pub fn param_class(self, index: u32) -> Class {
+        unsafe { Class(rt!(class_from_type(rt!(method_params(self.0))[index as usize]))) }
+    }
+
+    /// Calls it. `args` holds an object pointer for a reference type, a pointer to the value for a
+    /// value type, and a pointer to the storage for out and ref. A value type comes back boxed.
+    /// The game's exception comes back as its text.
+    pub fn call(self, obj: Obj, args: &mut [*mut c_void]) -> Result<Obj, String> {
+        unsafe {
+            let mut exception: Obj = std::ptr::null_mut();
+            let result = rt!(invoke(self.0, obj, args.as_mut_ptr(), &mut exception));
+            if exception.is_null() {
+                return Ok(result);
+            }
+            let class = Class(rt!(method_class(self.0))).name();
+            let name = text(rt!(method_name(self.0)));
+            Err(format!("{class}.{name}: {}", rt!(exception_text(exception)).trim()))
+        }
+    }
+}
+
+impl Field {
+    pub fn get<T: Copy>(self, obj: Obj) -> T {
+        let mut value = std::mem::MaybeUninit::<T>::zeroed();
+        unsafe {
+            rt!(field_get(obj, self.0, value.as_mut_ptr() as *mut c_void));
+            value.assume_init()
+        }
+    }
+
+    pub fn set<T: Copy>(self, obj: Obj, mut value: T) {
+        unsafe { rt!(field_set(obj, self.0, &mut value as *mut T as *mut c_void)) }
+    }
+
+    /// A static field's value, a constant's too.
+    pub fn get_static<T: Copy>(self) -> T {
+        let mut value = std::mem::MaybeUninit::<T>::zeroed();
+        unsafe {
+            rt!(field_static_get(self.0, value.as_mut_ptr() as *mut c_void));
+            value.assume_init()
+        }
+    }
+}
+
+/// A pointer to a value-type argument for `Method::call`.
+pub fn arg<T>(value: &mut T) -> *mut c_void {
+    value as *mut T as *mut c_void
+}
+
+/// A boxed value type's value.
+pub fn unbox<T: Copy>(boxed: Obj) -> Result<T, String> {
+    if boxed.is_null() {
+        return Err("The game returned nothing".into());
+    }
+    unsafe { Ok((rt!(unbox(boxed)) as *const T).read_unaligned()) }
+}
+
+pub fn unbox_bool(boxed: Obj) -> Result<bool, String> {
+    Ok(unbox::<u8>(boxed)? != 0)
+}
+
+pub fn string(s: &str) -> Obj {
+    let s = CString::new(s.replace('\0', "")).unwrap_or_default();
+    unsafe { rt!(string_new(&s)) }
+}
+
+pub fn read_string(s: Obj) -> Option<String> {
+    if s.is_null() {
+        return None;
+    }
+    unsafe {
+        let chars = std::slice::from_raw_parts(rt!(string_chars(s)), rt!(string_length(s)) as usize);
+        Some(String::from_utf16_lossy(chars))
+    }
+}
+
+/// The elements of a managed array of references, read while the array is alive.
+pub fn array_get(array: Obj, index: usize) -> Obj {
+    // Il2CppArray and MonoArray alike: object header (16), bounds (8), length (8), then the elements
+    unsafe { *((array as *const u8).add(32) as *const Obj).add(index) }
+}
+
+pub fn array_len(array: Obj) -> usize {
+    if array.is_null() {
+        0
+    } else {
+        unsafe { rt!(array_len(array)) }
+    }
+}
+
+/// A managed object kept across frames: the collector won't take it while the handle lives.
+/// IL2CPP's handles are pointers (a u32 cut them in half and crashed the game); Mono's u32s are
+/// widened.
+pub struct Pin(usize);
+
+impl Pin {
+    pub fn new(obj: Obj) -> Pin {
+        Pin(unsafe { rt!(gchandle_new(obj)) })
+    }
+
+    pub fn get(&self) -> Obj {
+        unsafe { rt!(gchandle_target(self.0)) }
+    }
+
+    pub fn free(self) {
+        unsafe { rt!(gchandle_free(self.0)) }
+    }
+}
+
+/// A class, looked up once.
+#[macro_export]
+macro_rules! class {
+    ($ns:literal, $name:literal) => {{
+        static CLASS: std::sync::OnceLock<Result<$crate::runtime::Class, String>> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| $crate::runtime::find_class($ns, $name)).clone()
+    }};
+}
+
+/// A method, looked up once: `method!("Ns", "Class", "Name", count)` or with parameter types.
+#[macro_export]
+macro_rules! method {
+    ($ns:literal, $class:literal, $name:literal, $count:literal $(, $param:literal)*) => {{
+        static METHOD: std::sync::OnceLock<Result<$crate::runtime::Method, String>> = std::sync::OnceLock::new();
+        METHOD
+            .get_or_init(|| $crate::runtime::find_class($ns, $class)?.method($name, $count, &[$($param),*]))
+            .clone()
+    }};
+}
+
+/// A field, looked up once.
+#[macro_export]
+macro_rules! field {
+    ($ns:literal, $class:literal, $name:literal) => {{
+        static FIELD: std::sync::OnceLock<Result<$crate::runtime::Field, String>> = std::sync::OnceLock::new();
+        FIELD.get_or_init(|| $crate::runtime::find_class($ns, $class)?.field($name)).clone()
+    }};
+}
+
+pub use crate::{class, field, method};

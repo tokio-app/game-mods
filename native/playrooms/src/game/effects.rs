@@ -4,10 +4,10 @@
 //! does when the game isn't busy. Its ball rains are left out: rain_balls and rain_golden are ours.
 
 use super::{busy, not_now, robots, unity, Done};
-use crate::il2cpp::{arg, class, field, method, read_string, string, unbox, unbox_bool, Obj, Pin};
-use crate::protocol::Request;
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use tokio_mod_core::protocol::Request;
+use tokio_mod_core::runtime::{arg, class, field, method, read_string, string, unbox, unbox_bool, Obj, Pin};
 
 pub struct Effect {
     pub id: &'static str,

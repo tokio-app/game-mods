@@ -1,12 +1,12 @@
 //! Ball rains and bursts, spawned a few per frame, and cleaning balls into the pits.
 
-use super::unity::{self, Vec3, UP};
 use super::{not_in_game, not_now, Done};
-use crate::il2cpp::{arg, class, method, unbox, unbox_bool, Method, Obj};
-use crate::log::log;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::null_mut;
+use tokio_mod_core::log;
+use tokio_mod_core::runtime::{arg, class, method, unbox, unbox_bool, Method, Obj};
+use tokio_mod_core::unity::{self, Vec3, UP};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -43,7 +43,7 @@ thread_local! {
     static RAIN: RefCell<Rain> = RefCell::default();
 }
 
-fn ball_service() -> Result<Obj, crate::protocol::Reply> {
+fn ball_service() -> Result<Obj, tokio_mod_core::protocol::Reply> {
     unity::service(class!("TwoPixels.Ball", "BallService"))
 }
 
@@ -214,7 +214,7 @@ fn new_list(method: Method, index: u32) -> Result<Obj, String> {
 
 /// A list's Count and its indexer, for reading it.
 fn list_reader(list: Obj) -> Result<impl Fn(i32) -> Result<Obj, String>, String> {
-    let class = crate::il2cpp::Class::of(list);
+    let class = tokio_mod_core::runtime::Class::of(list);
     let item = class.method("get_Item", 1, &[])?;
     let count: i32 = unbox(class.method("get_Count", 0, &[])?.call(list, &mut [])?)?;
     Ok(move |mut index: i32| {

@@ -2,9 +2,9 @@
 //! when it runs out, so one given here is removed here, after the stations' fallback duration.
 
 use super::{unity, Done};
-use crate::il2cpp::{class, method, read_string, string, Obj};
-use crate::protocol::{Reply, FAILED};
 use std::cell::RefCell;
+use tokio_mod_core::protocol::{Reply, FAILED};
+use tokio_mod_core::runtime::{class, method, read_string, string, Obj};
 
 // The stations' defaults (CoffeeStation.DefaultTierEffectIds, FruitBasketStation.DefaultFruitEffectIds)
 // and fallback durations in seconds. A plain "coffee" or "apple" isn't an effect the game knows.
@@ -86,7 +86,7 @@ pub fn tick() -> Result<(), String> {
     if let Err(e) = ended {
         // Forgetting them logs this once, instead of failing again every frame
         BOOSTS_ON.with_borrow_mut(|b| {
-            crate::log::log!("Food boosts forgotten, {} may stay on: {e}", b.active.len());
+            tokio_mod_core::log!("Food boosts forgotten, {} may stay on: {e}", b.active.len());
             b.active.clear();
         });
     }

@@ -3,8 +3,8 @@
 //! both are set, again on every frame, until it's turned dangerous or the shift ends.
 
 use super::{unity, Done};
-use crate::il2cpp::{arg, class, field, method, unbox_bool, Method, Obj};
 use std::cell::Cell;
+use tokio_mod_core::runtime::{arg, class, field, method, unbox_bool, Method, Obj};
 
 thread_local! {
     static HARMLESS: Cell<bool> = const { Cell::new(false) };

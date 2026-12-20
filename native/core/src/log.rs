@@ -1,4 +1,5 @@
-//! TokioPlayrooms.log next to Playrooms.exe, started over at each start of the game.
+//! The game's log, `<stem>.log` next to its exe (TokioPlayrooms.log), started over at each start of
+//! the game.
 
 use std::fs::File;
 use std::io::Write;
@@ -32,7 +33,10 @@ pub fn beside_exe(name: &str) -> PathBuf {
 
 pub fn write(line: &str) {
     static FILE: OnceLock<Option<Mutex<File>>> = OnceLock::new();
-    let Some(file) = FILE.get_or_init(|| File::create(beside_exe("TokioPlayrooms.log")).ok().map(Mutex::new)) else {
+    let Some(file) = FILE.get_or_init(|| {
+        let game = crate::game()?;
+        File::create(beside_exe(&format!("{}.log", game.stem))).ok().map(Mutex::new)
+    }) else {
         return;
     };
     let mut t = SystemTime::default();
@@ -41,14 +45,20 @@ pub fn write(line: &str) {
     let _ = writeln!(file, "{:02}:{:02}:{:02}.{:03} {line}", t.hour, t.minute, t.second, t.millis);
 }
 
+#[macro_export]
 macro_rules! log {
     ($($arg:tt)*) => { $crate::log::write(&format!($($arg)*)) };
 }
-pub(crate) use log;
 
 /// Logs a failure only when it differs from the last one in its slot, so one that repeats every
 /// frame or every retry is written once.
 pub struct Once(Mutex<String>);
+
+impl Default for Once {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl Once {
     pub const fn new() -> Self {

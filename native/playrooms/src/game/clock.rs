@@ -2,7 +2,7 @@
 //! _currentDayDuration, by night up from below to 0, and the HUD shows what's left of either.
 
 use super::{busy, Done};
-use crate::il2cpp::{field, method, unbox_bool, Obj};
+use tokio_mod_core::runtime::{field, method, unbox_bool, Obj};
 
 // DayTimeService's phases: 0 day, 1 dusk, 2 night, 3 dawn
 const DAY: i32 = 0;
