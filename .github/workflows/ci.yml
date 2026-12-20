@@ -1,6 +1,5 @@
 name: CI
 
-# The shared code's tests. The game projects need the games' files, so CI can't build them.
 on:
   push:
     branches: [main]
@@ -10,6 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  # The native Playrooms mod needs no game files, so CI builds the release DLL too.
+  native:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native/playrooms
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+
+      - run: cargo fmt --check
+      - run: cargo clippy --release -- -D warnings
+      - run: cargo test
+      - run: cargo build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: version.dll
+          path: native/playrooms/target/release/version.dll
+
+  # The C# shared code's tests. The C# game project needs the game's files, so CI can't build it.
   test:
     runs-on: ubuntu-latest
     env:
