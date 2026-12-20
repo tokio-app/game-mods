@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "playrooms"]
+members = ["core", "playrooms", "ballpicker"]
 
 [profile.release]
 opt-level = 2

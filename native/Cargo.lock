@@ -3,6 +3,13 @@
 version = 4
 
 [[package]]
+name = "tokio-ballpicker"
+version = "0.1.0"
+dependencies = [
+ "tokio-mod-core",
+]
+
+[[package]]
 name = "tokio-mod-core"
 version = "0.1.0"
 
