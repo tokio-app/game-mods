@@ -1,20 +1,18 @@
 # Tokio for Playrooms
 
-`version.dll`, a native DLL for [Playrooms](https://store.steampowered.com/app/5037510/) (Two Pixels UG; Unity 6000.6, IL2CPP, x64), built from `native/playrooms`. Game id `playrooms`. Its config is `TokioPlayrooms.ini` and its log `TokioPlayrooms.log`, both next to `Playrooms.exe`.
-
-The C# files in this folder are the BepInEx 6 plugin it replaces (`TokioPlayrooms.dll`, GUID `com.ialfaro.tokio.playrooms`), kept until the native DLL is checked in the game. Don't run both: each connects, and the second takes the socket from the first.
+`version.dll`, a native DLL for [Playrooms](https://store.steampowered.com/app/5037510/) (Two Pixels UG; Unity 6000.6, IL2CPP, x64), built from this folder. Game id `playrooms`. Its config is `TokioPlayrooms.ini` and its log `TokioPlayrooms.log`, both next to `Playrooms.exe`. It replaced a BepInEx 6 plugin in C#, which is in the git history.
 
 ## How the native DLL runs
 
-- **Loading:** `UnityPlayer.dll` imports `version.dll`, which isn't one of Windows' known DLLs, so the game loads the one in its folder. It passes all 17 of Windows' `version.dll` functions to the real one in the system folder. It works alongside BepInEx's `winhttp.dll`.
+- **Loading:** `UnityPlayer.dll` imports `version.dll`, which isn't one of Windows' known DLLs, so the game loads the one in its folder. It passes all 17 of Windows' `version.dll` functions to the real one in the system folder.
 - **Starting:** in `DllMain` it points `UnityPlayer.dll`'s import of `GetProcAddress` at its own, and hands Unity its own `il2cpp_init`, which calls IL2CPP's and then sets up on the main thread with every assembly loaded. It calls the game through IL2CPP's C API (`il2cpp_runtime_invoke` and the rest, exported by `GameAssembly.dll`), looking up each class, method and field by name the first time.
-- **The main thread:** it swaps the code pointer in `TwoPixels.DayTime.DayTimeService::Update`'s `MethodInfo` for its own, which calls the game's and then runs the queued requests and the work spread over frames. IL2CPP is only ever called from there: its garbage collector stops the game ("Collecting from unknown thread") when another thread allocates. DayTimeService exists only during a shift, so the actions run only in one: a request with no tick for 1 s answers `not_in_game`.
-- **Managed objects:** the collector scans the main thread's stack but not the DLL's heap, so objects are used within the frame that got them, and the ones kept across frames (the mod's own `TwitchEffects`, a playing jumpscare's creature and scare) are held through GC handles.
+- **The main thread:** it swaps the code pointer in `TwoPixels.DayTime.DayTimeService::Update`'s `MethodInfo` for its own, which calls the game's and then runs the queued requests and the work spread over frames. IL2CPP is only ever called from there: its garbage collector stops the game ("Collecting from unknown thread") when another thread allocates. DayTimeService exists only during a shift, so the actions run only in one: a request with no tick for 1 s answers `busy` within 60 s of the last tick (the next shift is loading), else `not_in_game`.
+- **Managed objects:** the collector scans the main thread's stack but not the DLL's heap, so objects are used within the frame that got them, and the ones kept across frames (the mod's own `TwitchEffects`, a playing jumpscare's creature and scare) are held through GC handles. This IL2CPP's handles are pointers into its handle table, not 32-bit numbers: cut to 32 bits, the first read after a jumpscare started crashed the game.
 - **The socket:** Windows' WinHTTP WebSocket API, on its own threads, which never call IL2CPP. It loads `winhttp.dll` from the system folder by path, since the game's folder may hold BepInEx's.
 
 ## Actions
 
-They all need a shift running: at the main menu and while loading they answer `not_in_game`. Amounts are 1 to 100,000,000, but money stops at the game's own 100,000, the time actions at 100,000 s and the other viewer effects at their game caps.
+They all need a shift running: at the main menu they answer `not_in_game`, and while the next shift loads `busy`. Before each one the mod asks the game's own busy check (`TwitchEffects.IsBusy`: loading, the day's banner and change, death, a checkpoint), and a busy game answers `busy`, which Tokio sends again until the game takes it. Amounts are 1 to 100,000,000, but money stops at the game's own 100,000, the time actions at 100,000 s and the other viewer effects at their game caps.
 
 | Action                                       | Amount | What it does                                                                                                             | Game call                                                                                                                         |
 | -------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -41,7 +39,7 @@ The foods take the stations' default effect ids (`CoffeeStation.DefaultTierEffec
 
 ### The game's viewer effects
 
-The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These actions run its effects: the game caps the amount (`TwitchRules.MaxAmount`) and shows a notice naming `who` and `cause`. Its own queue runs them only in a run of its holiday event (`TwitchEffects.Tick` drops them otherwise: "verworfen (kein Event-Lauf)"), so the mod calls `Execute` at once, as `Tick` does once `IsBusy` says the game isn't busy (death, loading, a day changing, a checkpoint). Busy, or an outcome of `Retry` or `Defer`, answers `not_now`. The holiday event's effects (`gingerbread_swarm`, `gift_drop`, `gold_turn`, `elves`, `scare_elves`, `fake_closing`, `cage`, `noise`) run only in a run of the event (`SeasonalEvent.IsEventRun`), the game's own rule, and answer `not_now` otherwise: run anyway, the gold turn crashed the game in a room where the event's rain was set up but not running, the cage releases itself at once (`TwitchCage.Update`), and the bell rings without a sound, its clips being the event's. What an effect can't do otherwise (scares in Cozy) the game says in its notice. The mod uses the game's `TwitchHost`'s effects while there is one, else its own `TwitchEffects`, which it ticks paused so timed effects still end with the day. Its own runs its timed effects' coroutines on the shift's DayTimeService, and on the next shift's once that one's gone. Only the host loads the game's Twitch rules, and without them an effect runs but skips its notice, so the mod loads them (`TwitchRules.Load`) for its own. The game's robots are copies of a robot vacuum already in the world (`FindRobotPrefab`): with none there, active or not, the mod copies the loaded prefab itself as `SpawnRobot` does (`TryFindSpawnPoint`, `ConfigureGuest` with the rules' lifetime, the effects' guest list, which the strike uses), up to the rules' `guestRobotMax`, without the game's notice. Robots work from a placed robot station, which they drive out of and back to (`RobotDockRegistry`): without one they spawn and sit.
+The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These actions run its effects: the game caps the amount (`TwitchRules.MaxAmount`) and shows a notice naming `who` and `cause`. Its own queue runs them only in a run of its holiday event (`TwitchEffects.Tick` drops them otherwise: "verworfen (kein Event-Lauf)"), so the mod calls `Execute` at once, as `Tick` does once `IsBusy` says the game isn't busy (death, loading, a day changing, a checkpoint). An outcome of `Retry` or `Defer`, the game's "not yet", answers `busy`. The holiday event's effects (`gingerbread_swarm`, `gift_drop`, `gold_turn`, `elves`, `scare_elves`, `fake_closing`, `cage`, `noise`) run only in a run of the event (`SeasonalEvent.IsEventRun`), the game's own rule, and answer `not_now` otherwise: run anyway, the gold turn crashed the game in a room where the event's rain was set up but not running, the cage releases itself at once (`TwitchCage.Update`), and the bell rings without a sound, its clips being the event's. What an effect can't do otherwise (scares in Cozy) the game says in its notice. The mod uses the game's `TwitchHost`'s effects while there is one, else its own `TwitchEffects`, which it ticks paused so timed effects still end with the day. Its own runs its timed effects' coroutines on the shift's DayTimeService, and on the next shift's once that one's gone. Only the host loads the game's Twitch rules, and without them an effect runs but skips its notice, so the mod loads them (`TwitchRules.Load`) for its own. The game's robots are copies of a robot vacuum already in the world (`FindRobotPrefab`): with none there, active or not, the mod copies the loaded prefab itself as `SpawnRobot` does (`TryFindSpawnPoint`, `ConfigureGuest` with the rules' lifetime, the effects' guest list, which the strike uses), up to the rules' `guestRobotMax`, without the game's notice. Robots work from a placed robot station, which they drive out of and back to (`RobotDockRegistry`): without one they spawn and sit.
 
 | Action              | Amount          | The game's effect                              |
 | ------------------- | --------------- | ---------------------------------------------- |
@@ -63,17 +61,23 @@ The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These a
 
 The game's own ball rain (`Balls`) and golden balls (`GoldenBalls`) are left out: `rain_balls` and `rain_golden` do those.
 
-A ball rain or burst answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `not_now` at dusk and dawn, between day and night.
+A ball rain or burst answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `busy` at dusk and dawn, between day and night.
 
 ## Checked in the game
 
-Everything below was checked with the BepInEx plugin. The native DLL has only had its loading and its per-frame hook checked in the game, in a spike; each action is still to check with it.
+Checked on 2026-12-19 against the game with the native DLL and a stand-in for Tokio:
 
-Checked on 2026-12-19 against the game with a stand-in for Tokio: the connection (path, subprotocol, User-Agent), the refusal codes, `not_in_game` at the main menu, both rains (a burst of five too), both cleans, `night`, `sunrise`, `dusk`, `blackout`, `restart_day` and the three creature actions answered `ok`, and a second `jumpscare` while one played `failed`. The foods failed then, with the plain names. Still to check:
+- The connection (path, subprotocol, User-Agent, no `Origin`), the refusal codes, and `not_in_game` at the main menu.
+- In a shift, every action answered `ok`, and the holiday event's answered `not_now` outside the event. The game logged each viewer effect it ran.
+- Three jumpscares and three rains sent at once: the rains ran at once, and each jumpscare answered `busy` and played as soon as the one before ended, about 5 s each. The screen came back after each one, and the player could move.
+- `creature_kill` ran the game's real death.
 
-- That the food boosts end after 60 s and 90 s. The foods themselves, with the stations' effect ids, answered `ok` and showed their boosts.
+Still to check:
+
+- That the food boosts end after 60 s and 90 s.
 - Each action through Tokio's **Test**.
-- A rain queued in one shift doesn't carry into the next.
+- A rain queued in one shift doesn't carry into the next, and the viewer effects across a shift change.
+- A kill sent during a death killing again after the respawn, and the 60 s window against a real load between shifts.
 
 ### `jumpscare`
 
@@ -87,6 +91,6 @@ What the mod does:
 
 1. It saves `blackAtVoiceEnd` and `fadeToBlack` and turns both off, places the creature 1.5 m in front of the player (`TrailerShotRunner.PlaceEnemy`), then calls `EnemyController.CatchWithoutDeath()` and `PlayJumpscare` without a callback: the game checks it for null, and the sequence's end (`EnemyJumpscare.Finish`) sets `_sequence` back to null.
 2. It releases on the frame after `_sequence` is null again, or 15 s of real time after the start if that never comes: `ScreenFade.Clear()`, `PlayerCameraFocus.Release(0.5f, Ease.InOutSine)`, the two flags back as they were (only now: `blackAtVoiceEnd` back before the end would cut to black again), `ClearCatch()`, `TrailerShotRunner.ParkEnemy()`, and the scare's `lensVolume.weight = 0` for an interrupted run. Each step runs even if one before it throws, and logs the failure.
-3. One at a time: another while one plays answers `not_now`. If the shift ends during a scare, it lets the scare go with the shift rather than clear the next shift's screen.
+3. One at a time: another while one plays answers `busy`, so Tokio plays it right after. So does one while the player is dying: the game's busy check sees a death only once the HUD hides, after the death's own scare, which this one would take over. If the shift ends during a scare, it lets the scare go with the shift rather than clear the next shift's screen.
 
 After a change, check it several times, since the creep variant is random. Still unchecked: that the creature's own scares at night still end in black and the death screen, and what parking the creature does to a night that's running.

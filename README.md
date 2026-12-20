@@ -2,9 +2,9 @@
 
 Mods that connect games to [Tokio](https://tokio.ialfaro.com), so your LIVE's gifts, follows and chat can change the game while you play. Tokio's **Games** page decides what each event does. These are for games without a way in of their own.
 
-| Game                                                     | Mod           | Actions                                      |
-| -------------------------------------------------------- | ------------- | -------------------------------------------- |
-| [Playrooms](https://store.steampowered.com/app/5037510/) | `version.dll` | [games/playrooms](games/playrooms/README.md) |
+| Game                                                     | Mod           | Actions                                        |
+| -------------------------------------------------------- | ------------- | ---------------------------------------------- |
+| [Playrooms](https://store.steampowered.com/app/5037510/) | `version.dll` | [native/playrooms](native/playrooms/README.md) |
 
 ## Install
 
@@ -13,9 +13,7 @@ Windows only, like the games.
 1. Download `version.dll` from the [latest release](https://github.com/tokio-app/game-mods/releases).
 2. Put it in the game's folder, next to `Playrooms.exe`. In Steam: right-click the game, **Manage → Browse local files**.
 
-That's all: there's nothing else to install. To uninstall, delete `version.dll`.
-
-If you installed the older BepInEx version of this mod (`BepInEx\plugins\TokioPlayrooms.dll`), delete that file: both would connect to Tokio and take the connection from each other.
+That's all: there's nothing else to install. To uninstall, delete `version.dll`. Close the game before you replace or delete it: Windows keeps it in use while the game runs.
 
 ## Connect
 
