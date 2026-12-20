@@ -9,7 +9,7 @@
 	],
 	"contact": {
 		"homepage": "https://tokio.ialfaro.com",
-		"sources": "https://github.com/tokio-app/minecraft-mod"
+		"sources": "https://github.com/tokio-app/game-mods"
 	},
 	"license": "MIT",
 	"icon": "assets/tokio/icon.png",

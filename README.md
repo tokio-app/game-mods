@@ -2,23 +2,26 @@
 
 Mods that connect games to [Tokio](https://tokio.ialfaro.com), so your LIVE's gifts, follows and chat can change the game while you play. Tokio's **Games** page decides what each event does. These are for games without a way in of their own.
 
-| Game                                                     | Mod           | Actions                                        |
-| -------------------------------------------------------- | ------------- | ---------------------------------------------- |
-| [Playrooms](https://store.steampowered.com/app/5037510/) | `version.dll` | [native/playrooms](native/playrooms/README.md) |
+| Game                                                     | Mod                                 | Details                                        |
+| -------------------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| Minecraft: Java Edition                                  | `tokio-<version>.jar`, a Fabric mod | [minecraft](minecraft/README.md)               |
+| [Playrooms](https://store.steampowered.com/app/5037510/) | `tokio-playrooms-<version>.zip`     | [native/playrooms](native/playrooms/README.md) |
+
+Each game's mod has its own releases, tagged `<game>-v<version>`: [Minecraft's](https://github.com/tokio-app/game-mods/releases?q=minecraft&expanded=true), [Playrooms'](https://github.com/tokio-app/game-mods/releases?q=playrooms&expanded=true). Minecraft's install and its commands are in [its README](minecraft/README.md); the rest of this page is about the Unity games.
 
 ## Install
 
 Windows only, like the games.
 
-1. Download `version.dll` from the [latest release](https://github.com/tokio-app/game-mods/releases).
-2. Put it in the game's folder, next to `Playrooms.exe`. In Steam: right-click the game, **Manage → Browse local files**.
+1. Download the game's zip from its releases, and unzip `version.dll` from it.
+2. Put `version.dll` in the game's folder, next to its exe (`Playrooms.exe`). In Steam: right-click the game, **Manage → Browse local files**.
 
 That's all: there's nothing else to install. To uninstall, delete `version.dll`. Close the game before you replace or delete it: Windows keeps it in use while the game runs.
 
 ## Connect
 
 1. In Tokio, open **Games** and turn the game on.
-2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. It runs actions during a shift; at the main menu they don't run.
+2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. Playrooms runs actions during a shift; at the main menu they don't run.
 
 The mod writes what it does to `TokioPlayrooms.log`, next to `Playrooms.exe`.
 
@@ -33,7 +36,7 @@ Address=192.168.1.20
 
 ## Build
 
-`AGENTS.md` has how to build and test, and `PROTOCOL.md` how the mods and Tokio talk.
+`AGENTS.md` has how to build and test, and `PROTOCOL.md` how the Unity games' mods and Tokio talk (Minecraft's is in `minecraft/PROTOCOL.md`).
 
 ## License
 

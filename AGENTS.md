@@ -4,11 +4,14 @@
 
 Mods that connect games without a way in of their own to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's Games page runs a game's actions when LIVE events fire; the game's mod connects to Tokio and runs them in the game.
 
-Playrooms' mod is one native DLL, written in Rust (`native/playrooms`): players drop `version.dll` next to the game's exe and nothing else. It replaced a BepInEx 6 plugin in C#, which is in the git history.
+Two kinds of mod live here:
 
-- **Connecting:** the mod is a client of Tokio. It connects by itself when the game starts, and retries every 5 s while Tokio isn't there. Tokio listens only while the game is on in its Games page.
-- `PROTOCOL.md` is the contract with Tokio (`tokio.mod.v1`). Change it, and Tokio's mod socket and docs, together.
-- Repository `tokio-app/game-mods`. Players download each mod's DLL from its GitHub releases. MIT.
+- **Minecraft: Java Edition**, a Fabric mod in Java, in `minecraft/`. It has its own `AGENTS.md`, `README.md` and `PROTOCOL.md` (Tokio's Java protocol, `tokio.java.v1`); read them before working there. It moved here from `tokio-app/minecraft-mod`, which keeps its releases up to 0.2.3.
+- **The Unity games** (Playrooms), each one native DLL written in Rust, in `native/`: players drop `version.dll` next to the game's exe and nothing else. Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history. The rest of this file is mostly about them.
+
+- **Connecting:** a Unity game's mod is a client of Tokio. It connects by itself when the game starts, and retries every 5 s while Tokio isn't there. Tokio listens only while the game is on in its Games page.
+- `PROTOCOL.md` is the Unity games' contract with Tokio (`tokio.mod.v1`). Change it, and Tokio's mod socket and docs, together.
+- Repository `tokio-app/game-mods`. MIT. Each game's mod has its own releases, tagged `<game>-v<version>`: Minecraft's jar, or a Unity game's zip holding `version.dll`. Every release also carries `mods.json`, the catalog Tokio installs and updates the mods from (`scripts/catalog.sh`, "Releasing" below).
 
 Stack, native: Rust stable, target `x86_64-pc-windows-msvc` (rustc finds the VS Build Tools' linker itself). No crates: the Win32 functions are declared by hand, the socket is Windows' WinHTTP WebSocket API, the game is reached through IL2CPP's C API, and the little JSON the protocol needs is parsed in `protocol.rs`. The C runtime is linked in (`.cargo/config.toml`), so the DLL needs only Windows' own DLLs.
 
@@ -23,7 +26,7 @@ cargo build --release                          # target/release/version.dll
 cargo clippy --release && cargo fmt            # rustfmt.toml: 120 columns
 ```
 
-The native build needs no game files, so CI (`.github/workflows/ci.yml`) runs `cargo fmt --check`, clippy, the tests and the release build on Windows, and keeps the DLL as an artifact.
+The native build needs no game files. CI runs per folder: `.github/workflows/native.yml` runs `cargo fmt --check`, clippy, the tests and the release build on Windows and keeps the DLLs as artifacts, and `minecraft.yml` runs the Minecraft mod's `./gradlew build` (unit and server game tests) on Java 25. Its local build is in `minecraft/AGENTS.md`.
 
 The type dumper ("Finding the game's types" below), with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set as for every `dotnet` command:
 
@@ -51,6 +54,10 @@ native/playrooms/  the Playrooms mod as version.dll ([lib] name = "version"):
   src/game/          the actions: mod.rs (catalog, dispatch, per-frame work), unity.rs (Unity calls,
                      vector math), balls, clock, creature, foods, jumpscare, effects, robots
   README.md          what each action does and calls, how the DLL loads, what was checked in the game
+minecraft/         the Fabric mod: a Gradle project with its own AGENTS.md, README.md, PROTOCOL.md and notices
+scripts/           release-notes.sh <game> [tag] (a release's notes), catalog.sh (mods.json)
+.github/workflows/ native.yml and minecraft.yml (CI per folder), release.yml (every game's releases)
+.claude/skills/    release: publishing one game's mod
 tools/dump-types/  lists an assembly's types and members, to find the game's
 dumps/             the dumper's output (gitignored)
 ```
@@ -106,27 +113,26 @@ dotnet run --project tools/dump-types -- "<GameDir>\BepInEx\interop\Assembly-CSh
 
 ## Releasing
 
-Only when the user asks, one game at a time. The user does the pushing and the GitHub release.
+Use the `release` skill (`.claude/skills/release/SKILL.md`), only when the user asks, one game at a time. The user does the pushing.
 
-1. Change `version` in `native/playrooms/Cargo.toml` (the User-Agent takes it), and commit it as `chore(release): <game> <version>`.
-2. Build it: `cargo build --release` in `native/playrooms`, or take the `version.dll` artifact of CI's run on that commit.
-3. Tag it `<game>-v<version>` (`playrooms-v0.1.0`) and hand the user the commands. The release holds the bare `version.dll`, which players put next to the game's exe:
+1. Change the game's version (`minecraft/gradle.properties`, or `native/<game>/Cargo.toml`, whose DLL's marker and User-Agent take it), and commit it as `chore(release): <game> <version>`.
+2. Tag it `<game>-v<version>` (`playrooms-v0.1.0`), lightweight, and hand the user the push commands.
+3. The Release workflow (`.github/workflows/release.yml`) fails unless the tag matches the version. It builds and tests that mod, publishes the release with its file (`tokio-<version>.jar`, or `tokio-<game>-<version>.zip` holding the DLL renamed `version.dll`: the zip keeps two games' `version.dll` downloads apart), marks it latest, and uploads `mods.json`.
 
-   ```sh
-   git push origin main playrooms-v<version>
-   gh release create playrooms-v<version> native/playrooms/target/release/version.dll --title "Tokio for Playrooms <version>" --notes "<notes>"
-   ```
+- The catalog: each game's newest published release with its file's URL, size and SHA-256, and for Minecraft the jar's own `depends.minecraft`. Every release carries all of it, so `releases/latest/download/mods.json` is always whole; Tokio's parser mirrors its format (`.claude/rules/mod-installs.md` in Tokio). Run the workflow by hand to rebuild it alone onto the latest release, after a release made some other way.
+- The notes: `scripts/release-notes.sh <game> [tag]`: the commits under the game's folders since its previous tag, grouped like Tokio's, without merges and `chore(release)` commits. A rerun only replaces the files, so notes edited on GitHub are kept.
+- GitHub's "latest release" is the whole repository's, so nothing links to it for one game: link the game's releases search (`releases?q=<game>`) or Tokio's docs.
 
 ## Conventions
 
-- 4 spaces, LF line endings (`.gitattributes`). Rust: `cargo fmt` (120 columns) and no clippy warnings. The dumper's C#: nullable on. Comments only for the why.
+- 4 spaces, LF line endings (`.gitattributes`); the Minecraft mod uses tabs (`minecraft/.editorconfig`). Rust: `cargo fmt` (120 columns) and no clippy warnings. The dumper's C#: nullable on. Comments only for the why.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`), subject under 100 characters, body wrapped at 72 columns. Never add Co-Authored-By or "Generated with" lines.
 - Don't push or publish; the user does.
 - Keep `PROTOCOL.md`, each game's `README.md` and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
 
 ## Licensing
 
-- The mods are MIT. `THIRD_PARTY_NOTICES.md` lists what the mods hold or link against and what the tests use; keep it current. The native DLL holds this project's code, Rust's standard library (MIT or Apache-2.0) and Microsoft's C runtime, nothing else.
+- The mods are MIT. `THIRD_PARTY_NOTICES.md` lists what the native DLLs hold; keep it current. They hold this project's code, Rust's standard library (MIT or Apache-2.0) and Microsoft's C runtime, nothing else. The Minecraft mod's notices and licensing rules are in `minecraft/`.
 - Ask before adding any dependency, and never a copyleft one to the mods.
 - Don't copy code from other mods or from the games.
 - No game has a mod policy we know of. Ask the user before releasing a mod for a new game; they may want to ask its developer first.

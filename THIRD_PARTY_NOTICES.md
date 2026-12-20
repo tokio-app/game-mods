@@ -1,6 +1,6 @@
 # Third-party notices
 
-The mods are MIT ([`LICENSE`](LICENSE)). `version.dll` holds this project's code and the two rows below.
+The mods are MIT ([`LICENSE`](LICENSE)). A Unity game's `version.dll` holds this project's code and the two rows below. The Minecraft mod's notices are in [`minecraft/THIRD_PARTY_NOTICES.md`](minecraft/THIRD_PARTY_NOTICES.md).
 
 | What                                                         | License                                                              | How it's used                                                                                            |
 | ------------------------------------------------------------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

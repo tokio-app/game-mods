@@ -1,6 +1,6 @@
 # Protocol `tokio.mod.v1`
 
-How a game's mod and Tokio talk. Tokio is the server and the game a client. Tokio's side is its mod games socket (`MODS_PORT`, `MOD_PROTOCOL` and `MOD_ACTIONS` in `tokio-app/tokio`), and its docs mirror this file. Change both sides together. `native/playrooms` implements the mod's side (`protocol.rs`, `connection.rs`).
+How a Unity game's mod and Tokio talk (the Minecraft mod speaks Tokio's Java protocol, in `minecraft/PROTOCOL.md`). Tokio is the server and the game a client. Tokio's side is its mod games socket (`MODS_PORT`, `MOD_PROTOCOL` and `MOD_ACTIONS` in `tokio-app/tokio`), and its docs mirror this file. Change both sides together. `native/playrooms` implements the mod's side (`protocol.rs`, `connection.rs`).
 
 ## Connecting
 

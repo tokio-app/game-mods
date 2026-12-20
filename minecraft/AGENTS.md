@@ -2,14 +2,14 @@
 
 ## Project
 
-A Fabric mod for Minecraft: Java Edition **26.3** that connects the world the player opens to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's Games page runs Minecraft commands when TikTok LIVE events fire, and this mod is how they reach Java Edition. Bedrock Edition connects to Tokio by itself; Java can't take outside commands without a mod.
+A Fabric mod for Minecraft: Java Edition **26.3** that connects the world the player opens to Tokio, the Electron app at `../../tokio` (`tokio-app/tokio`). Tokio's Games page runs Minecraft commands when TikTok LIVE events fire, and this mod is how they reach Java Edition. Bedrock Edition connects to Tokio by itself; Java can't take outside commands without a mod.
 
 - **Single-player only:** worlds the player opens, and LAN worlds they host. `fabric.mod.json` says `"environment": "client"`, so the mod never loads on a dedicated server. The code runs in the integrated server.
 - **Connecting:** the world's host types `/tokio connect [address]` (default `localhost:37892`), as Bedrock's `/connect`. There is no auto-connect or retry.
 - **Commands:** they run as the host player, at their position, with gamemaster permission (level 2), so no cheats are needed. Their feedback goes back to Tokio, not to chat.
 - `PROTOCOL.md` is the contract with Tokio. Change it, and Tokio's `MinecraftConnection`, together.
 
-Repository `tokio-app/minecraft-mod`. Players download the jar from its GitHub releases. MIT.
+It lives in `minecraft/` of `tokio-app/game-mods`, next to the Unity games' mods; the root `AGENTS.md` covers the repository. It moved there from `tokio-app/minecraft-mod`, which keeps the releases up to 0.2.3. Players download the jar from the repository's `minecraft-v*` releases. MIT.
 
 Stack: Java 25, Gradle 9.8.2 (wrapper), Fabric Loom 1.19 (`net.fabricmc.fabric-loom`), Fabric Loader 0.20.1, Fabric API 0.165.0+26.3. 26.x ships unobfuscated, so there are no mappings: the code uses Mojang's own names. The WebSocket client is the JDK's `java.net.http`, and JSON is the game's Gson, so the mod has no dependency of its own. The mixins (`tokio.mixins.json`) need no refmap, for the same reason.
 
@@ -48,9 +48,9 @@ src/main/java/com/ialfaro/tokio/
 src/main/resources/     fabric.mod.json, tokio.mixins.json, assets/tokio/ (icon.png, lang/en_us.json)
 src/test/java/          JUnit tests (connection/ against a fake Tokio)
 src/gametest/           server and client game tests and their fabric.mod.json (mod id tokio-test)
-scripts/release-notes.sh  a release's notes, from the Conventional Commits since the last tag
-.github/workflows/release.yml  builds, tests and publishes the jar for a v<version> tag
 ```
+
+The release workflow and the notes script are the repository's: the root `.github/workflows/release.yml` and `scripts/release-notes.sh minecraft`.
 
 ## Architecture
 
@@ -172,20 +172,20 @@ scripts/release-notes.sh  a release's notes, from the Conventional Commits since
 
 ## Releasing
 
-Use the `release` skill (`.claude/skills/release/SKILL.md`), only when the user asks.
+Use the repository's `release` skill (the root `.claude/skills/release/SKILL.md`), only when the user asks.
 
-1. Change `version` in `gradle.properties`, and commit it as `chore(release): <version>`.
-2. Tag it `v<version>` (lightweight) and push the commit and the tag. The user does the pushing.
-3. The Release workflow fails unless the tag matches `version`. It runs `./gradlew build` (unit and game tests) on JDK 25 and publishes a GitHub release, "Tokio for Minecraft <version>", with `tokio-<version>.jar` (not the `-sources` jar).
+1. Change `version` in `gradle.properties`, and commit it as `chore(release): minecraft <version>`.
+2. Tag it `minecraft-v<version>` (lightweight) and push the commit and the tag. The user does the pushing.
+3. The Release workflow fails unless the tag matches `version`. It runs `./gradlew build` (unit and game tests) on JDK 25 and publishes a GitHub release, "Tokio for Minecraft <version>", with `tokio-<version>.jar` (not the `-sources` jar) and the mods catalog.
 
-The notes are `scripts/release-notes.sh <tag>`: the commits since the previous `v*` tag, grouped like Tokio's (breaking, features, fixes, performance, other), without merges and `chore(release)` commits. Without a tag it prints the next release's. A rerun only replaces the jar, so notes edited on GitHub are kept.
+The notes are `scripts/release-notes.sh minecraft [tag]`, from the root: the commits under `minecraft/` since the previous `minecraft-v*` tag, grouped like Tokio's (breaking, features, fixes, performance, other), without merges and `chore(release)` commits. Without a tag it prints the next release's. A rerun only replaces the jar, so notes edited on GitHub are kept.
 
 ## Conventions
 
 - Tabs, as Fabric's template (`.editorconfig`). LF line endings, CRLF for `.bat`.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`). Never add Co-Authored-By or "Generated with" lines.
 - Don't push or publish; the user does.
-- Keep `PROTOCOL.md`, the README's commands and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
+- Keep `PROTOCOL.md`, the README's commands and Tokio's docs (`../../tokio-web`, the Games page docs) in step with the code.
 
 ## Licensing
 

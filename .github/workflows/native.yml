@@ -1,0 +1,34 @@
+name: Native
+
+# The Unity games' mods: the Cargo workspace in native/. They need no game files, so CI builds the
+# release DLLs too.
+on:
+  push:
+    branches: [main]
+    paths: ["native/**", ".github/workflows/native.yml"]
+  pull_request:
+    paths: ["native/**", ".github/workflows/native.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --release -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dlls
+          path: native/target/release/tokio_*.dll

@@ -1,0 +1,178 @@
+name: Release
+
+# Push a tag <game>-v<version> matching the game's version (minecraft/gradle.properties or
+# native/<game>/Cargo.toml) to build and test that mod and publish a GitHub release with its file:
+# Minecraft's jar, or a Unity game's zip holding version.dll. Every release also carries mods.json,
+# the catalog Tokio installs the mods from (scripts/catalog.sh). A rerun only replaces the files, so
+# notes already edited in the release are kept. Run it by hand to rebuild the catalog alone.
+on:
+  push:
+    tags: ["minecraft-v*", "playrooms-v*", "ballpicker-v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      game: ${{ steps.tag.outputs.game }}
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        run: |
+          echo "game=${GITHUB_REF_NAME%%-v*}" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#*-v}" >> "$GITHUB_OUTPUT"
+
+  minecraft:
+    needs: meta
+    if: needs.meta.outputs.game == 'minecraft'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: minecraft
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches gradle.properties
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')
+          if [ "$VERSION" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match gradle.properties version $version."
+            exit 1
+          fi
+
+      - uses: gradle/actions/wrapper-validation@v6
+
+      # Sets JAVA_HOME, which meets gradle/gradle-daemon-jvm.properties (Java 25).
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # The open-source (MIT) cache: the default one is a proprietary component with its own terms.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      # Compiles, runs the unit tests and the server game tests, and writes the jar.
+      - name: Build
+        run: ./gradlew build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          if-no-files-found: error
+          path: minecraft/build/libs/tokio-${{ env.VERSION }}.jar # not the -sources jar
+
+  native:
+    needs: meta
+    if: needs.meta.outputs.game != 'minecraft'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: native
+    env:
+      GAME: ${{ needs.meta.outputs.game }}
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$GAME/Cargo.toml" | head -1)
+          if [ "$VERSION" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match $GAME/Cargo.toml version $version."
+            exit 1
+          fi
+
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt
+
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --release -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release -p "tokio-$GAME"
+
+      # The game loads it as version.dll from its folder; the zip keeps the downloads apart
+      - name: Package
+        run: |
+          mkdir -p package
+          cp "target/release/tokio_$GAME.dll" package/version.dll
+          grep -a -q "TokioMod/$GAME/$VERSION" package/version.dll
+          (cd package && 7z a "../tokio-$GAME-$VERSION.zip" version.dll)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          if-no-files-found: error
+          path: native/tokio-${{ env.GAME }}-${{ env.VERSION }}.zip
+
+  release:
+    needs: [meta, minecraft, native]
+    if: ${{ !cancelled() && (needs.minecraft.result == 'success' || needs.native.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GAME: ${{ needs.meta.outputs.game }}
+      VERSION: ${{ needs.meta.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history and tags for the notes
+
+      # Lists the game's commits since its previous tag, grouped by Conventional Commits type.
+      - name: Write release notes
+        run: bash scripts/release-notes.sh "$GAME" "$GITHUB_REF_NAME" > release-notes.md
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: assets
+
+      - name: Publish release
+        run: |
+          ls -l assets
+          title=$(head -1 release-notes.md | sed 's/^## //')
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" assets/* --clobber
+          else
+            # gh uploads the file before publishing the release. The newest release is always the
+            # latest, since it carries the newest catalog.
+            gh release create "$GITHUB_REF_NAME" assets/* --verify-tag --latest \
+              --title "$title $VERSION" --notes-file release-notes.md
+          fi
+
+      - name: Publish the catalog
+        run: |
+          bash scripts/catalog.sh > mods.json
+          cat mods.json
+          gh release upload "$GITHUB_REF_NAME" mods.json --clobber
+
+  # By hand: rebuild the catalog onto the latest release, after a release made without this workflow
+  catalog:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: |
+          bash scripts/catalog.sh > mods.json
+          cat mods.json
+          gh release upload "$(gh release view --json tagName --jq .tagName)" mods.json --clobber
