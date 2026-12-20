@@ -1,0 +1,33 @@
+{
+	"required": true,
+	"package": "com.ialfaro.tokio.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"AbstractCubeMobMixin",
+		"AreaEffectCloudMixin",
+		"AvatarMixin",
+		"DragonFireballMixin",
+		"EntityInvoker",
+		"EvokerFangsMixin",
+		"LightningBoltMixin",
+		"LivingEntityInvoker",
+		"LivingEntityMixin",
+		"MobMixin",
+		"PlayerMixin",
+		"ProjectileMixin",
+		"ServerExplosionMixin",
+		"ServerLevelMixin",
+		"SpiderAttackGoalMixin",
+		"ThrownSplashPotionMixin",
+		"WardenMixin"
+	],
+	"client": [
+		"client.BlazeInvoker",
+		"client.FirstPersonHandsAndItemsRendererMixin",
+		"client.GuardianInvoker",
+		"client.SpellcasterIllagerAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
