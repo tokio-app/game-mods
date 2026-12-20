@@ -1,0 +1,43 @@
+---
+name: add-game
+description: "Add a Unity game to Tokio end to end: check it can load the native DLL, find its types, add its crate on the shared core, its first actions checked in the game, then Tokio's side, the website and its first release. Use when the user wants a new game driven from Tokio."
+---
+
+# Add a Unity game
+
+## 1. Check the game
+
+- Its engine: `GameAssembly.dll` and `<Game>_Data/il2cpp_data` mean IL2CPP; `MonoBleedingEdge` and `<Game>_Data/Managed` mean Mono. Both work with the core's runtime API.
+- Its Unity version: `strings -n 8 UnityPlayer.dll | grep -m1 -E '^[0-9]{4}\.[0-9]+\.[0-9]+[a-z][0-9]+'`.
+- That `UnityPlayer.dll` imports `VERSION.dll` (`strings -n 6 UnityPlayer.dll | grep -ix version.dll`); otherwise the loader needs another DLL Windows doesn't load from the system folder.
+- Its studio (`<Game>_Data/app.info`) and whether it has a mod policy. Ask the user before releasing a mod for it: they may want to ask its developer first.
+- Whether it reports crashes to its developers (a Sentry or crash reporter assembly): a crash while testing reaches them.
+
+## 2. Find what to call
+
+Use the dumper (AGENTS.md, Finding a game's types). Look for the session or service that reaches the game's state, a MonoBehaviour whose Update runs where actions should, and the game's own cheats or Twitch integration, which often hold the calls an action needs. Try each call in the game before building on it. Never commit what the dumper writes.
+
+## 3. The crate
+
+- Copy `native/ballpicker` (Mono) or `native/playrooms` (IL2CPP) to `native/<game>`: package `tokio-<game>`, lib `tokio_<game>`, version 0.1.0; add it to the workspace's `members`.
+- Its `main!`: the id (one lowercase word, stable for good: Tokio's URLs and the socket's path use it), the name, the stem `Tokio<Game>` (its ini, log and User-Agent), the exe, the catalog, `start` (its tick source), `run` and `tick`.
+- Its tick source: a MonoBehaviour's Update swapped (IL2CPP, as Playrooms) or `unity::call_each_frame` (Mono, as Ball Picker). If it ticks on menus too, `run` answers `not_in_game` outside play itself.
+- Its README: what it is, how to test it locally, how it loads, each action's game call, and "Checked in the game". Add the game to the root README's table, `release.yml`'s tag patterns and the `release` skill.
+- A rule `.claude/rules/<game>.md` with its `paths`, and a line for it in AGENTS.md's Topic rules.
+
+## 4. Its first actions
+
+Build them one by one with the `live-check` skill. An action joins the catalog, and Tokio's `MOD_ACTIONS`, only once it works in the game. `busy` only for what clears by itself soon.
+
+## 5. Tokio's side (`../tokio`)
+
+Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as the template: `MOD_GAMES`, `settings.games.<game>` and its default, `GamesService.status()`, `MOD_ACTIONS.<game>` (units, `max`, `holiday`), `MOD_DOCS_URLS` (an anchor on the website's games page), the locale names in English and Spanish, its `GameArt` (Tokio's own drawing, not the game's logo), MCP's `<game>` and `<game>_overlay` sections, its row in the install table of `.claude/rules/mod-installs.md` (Steam app id and exe), and the tests that list the games. Its `AGENTS.md` decides who does what there.
+
+## 6. The website and the release
+
+- The website's Games page gets the game's section in English and Spanish, with `<ModDownload game="<game>" />` (the `sync-docs` skill).
+- The first release only when the user asks (the `release` skill). Tokio's install and update find it in the catalog from then on.
+
+## Done when
+
+The game's mod loads and connects, each catalog action worked in the game, Tokio offers the game with those actions, and the docs say how to install it.

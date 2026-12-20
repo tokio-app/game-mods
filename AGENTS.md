@@ -2,137 +2,172 @@
 
 ## Project
 
-Mods that connect games without a way in of their own to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's Games page runs a game's actions when LIVE events fire; the game's mod connects to Tokio and runs them in the game.
+Tokio's game mods: they connect games without a way in of their own to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's **Games** page runs a game's actions when LIVE events fire, and the game's mod runs them in the game.
 
-Two kinds of mod live here:
+- **Minecraft: Java Edition** (`minecraft/`): a client-only Fabric mod in Java, for single-player and LAN worlds the player hosts. The host types `/tokio connect [address]`, and the mod runs Tokio's commands in the integrated server. It speaks Tokio's Java protocol, `tokio.java.v1` on port 37892 (`minecraft/PROTOCOL.md`). It moved here from `tokio-app/minecraft-mod`, which keeps its releases up to 0.2.3.
+- **The Unity games** (`native/`): Playrooms (IL2CPP) and Ball Picker (Mono), each one native DLL written in Rust. Players drop it next to the game's exe as `version.dll`, and nothing else. It connects to Tokio by itself when the game starts and retries every 5 s; Tokio listens only while the game is on in its Games page. They speak `tokio.mod.v1` on port 37893 (`PROTOCOL.md`). Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history.
+- **Releases:** each game's mod is released on its own, tagged `<game>-v<version>`. Every release also carries `mods.json`, the catalog Tokio fetches to install and update the mods itself.
+- Repository `tokio-app/game-mods`, MIT.
 
-- **Minecraft: Java Edition**, a Fabric mod in Java, in `minecraft/`. It has its own `AGENTS.md`, `README.md` and `PROTOCOL.md` (Tokio's Java protocol, `tokio.java.v1`); read them before working there. It moved here from `tokio-app/minecraft-mod`, which keeps its releases up to 0.2.3.
-- **The Unity games** (Playrooms), each one native DLL written in Rust, in `native/`: players drop `version.dll` next to the game's exe and nothing else. Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history. The rest of this file is mostly about them.
+Stack, native: Rust stable, target `x86_64-pc-windows-msvc` (rustc finds the VS Build Tools' linker itself). No crates: the Win32 functions are declared by hand, the socket is Windows' WinHTTP WebSocket API, the games are reached through IL2CPP's or Mono's C API, and the little JSON the protocol needs is parsed by hand. The C runtime is linked in (`native/.cargo/config.toml`), so a DLL needs only Windows' own DLLs.
 
-- **Connecting:** a Unity game's mod is a client of Tokio. It connects by itself when the game starts, and retries every 5 s while Tokio isn't there. Tokio listens only while the game is on in its Games page.
-- `PROTOCOL.md` is the Unity games' contract with Tokio (`tokio.mod.v1`). Change it, and Tokio's mod socket and docs, together.
-- Repository `tokio-app/game-mods`. MIT. Each game's mod has its own releases, tagged `<game>-v<version>`: Minecraft's jar, or a Unity game's zip holding `version.dll`. Every release also carries `mods.json`, the catalog Tokio installs and updates the mods from (`scripts/catalog.sh`, "Releasing" below).
+Stack, Minecraft: Java 25, Gradle (wrapper), Fabric Loom, Fabric Loader and Fabric API (versions in `minecraft/gradle.properties`). 26.x ships unobfuscated, so there are no mappings: the code uses Mojang's own names. The WebSocket client is the JDK's `java.net.http` and JSON is the game's Gson, so the mod has no dependency of its own.
 
-Stack, native: Rust stable, target `x86_64-pc-windows-msvc` (rustc finds the VS Build Tools' linker itself). No crates: the Win32 functions are declared by hand, the socket is Windows' WinHTTP WebSocket API, the game is reached through IL2CPP's C API, and the little JSON the protocol needs is parsed in `protocol.rs`. The C runtime is linked in (`.cargo/config.toml`), so the DLL needs only Windows' own DLLs.
-
-The type dumper (`tools/dump-types`) is C#: .NET SDK 10, no packages.
+Tools: the type dumper (`tools/dump-types`) is C# on .NET SDK 10, with no packages.
 
 ## Commands
 
 ```sh
-cd native/playrooms
-cargo test                                     # protocol, queue, catalog and math tests (no game needed)
-cargo build --release                          # target/release/version.dll
-cargo clippy --release && cargo fmt            # rustfmt.toml: 120 columns
-```
+# The Unity games, in native/
+cargo test --workspace                 # protocol, queue, catalog, clock, marker and math tests (no game needed)
+cargo build --release                  # target/release/tokio_<game>.dll, released as version.dll
+cargo clippy --workspace --release -- -D warnings && cargo fmt   # rustfmt.toml: 120 columns
 
-The native build needs no game files. CI runs per folder: `.github/workflows/native.yml` runs `cargo fmt --check`, clippy, the tests and the release build on Windows and keeps the DLLs as artifacts, and `minecraft.yml` runs the Minecraft mod's `./gradlew build` (unit and server game tests) on Java 25. Its local build is in `minecraft/AGENTS.md`.
+# Minecraft, in minecraft/: Gradle's daemon needs JDK 25, which it can't find here by itself
+export JAVA_HOME="/c/Program Files/Microsoft/jdk-25.0.4.101-hotspot"
+./gradlew build                        # compile, unit tests, server game tests; the jar in build/libs/
+./gradlew runClientGameTest            # client game tests, in a game window; build doesn't run them
+./gradlew runClient                    # the dev client with the mod, as the offline player "Player"
+./gradlew genSources                   # decompile Minecraft, to read its classes
 
-The type dumper ("Finding the game's types" below), with `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` set as for every `dotnet` command:
-
-```sh
+# The repository, from its root
+bash scripts/release-notes.sh <game> [tag]   # a release's notes
+bash scripts/catalog.sh                      # mods.json from the published releases (needs gh)
 dotnet run --project tools/dump-types -- <assembly.dll> [type filter] > dumps/<name>.txt
 ```
+
+Set `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` for every `dotnet` command. The `verify` skill picks the checks a change needs.
 
 ## Agent models
 
 - **Planning:** Opus 5.5 at high effort. Be 90–95% confident in the plan before implementing or handing off; otherwise keep reading code or ask the user.
-- **Implementation subagents:** Opus 5.5 at high effort.
+- **Implementation subagents:** Opus 5.5 at high effort for the mods' code, native or Minecraft: a mistake there crashes or corrupts the game. Sonnet 5.5 at high effort for well-scoped changes that follow existing patterns elsewhere (docs, scripts, CI).
 
 ## Layout
 
 ```
-native/playrooms/  the Playrooms mod as version.dll ([lib] name = "version"):
-  src/lib.rs         DllMain, the GetProcAddress and il2cpp_init hooks, the DayTimeService.Update hook,
-                     the request queue's two ends and the ini
-  src/proxy.rs       Windows' 17 version.dll functions, passed to the system's
-  src/protocol.rs    tokio.mod.v1: parsing a request, writing a reply (pure, unit-tested)
-  src/queue.rs       the queue from the socket's thread to the main thread
-  src/connection.rs  the WinHTTP WebSocket client: connect, retry, receive, a sender thread per socket
-  src/il2cpp.rs      IL2CPP's C API, class/method/field lookups, calls, GC handles
-  src/log.rs         TokioPlayrooms.log
-  src/game/          the actions: mod.rs (catalog, dispatch, per-frame work), unity.rs (Unity calls,
-                     vector math), balls, clock, creature, foods, jumpscare, effects, robots
-  README.md          what each action does and calls, how the DLL loads, what was checked in the game
-minecraft/         the Fabric mod: a Gradle project with its own AGENTS.md, README.md, PROTOCOL.md and notices
-scripts/           release-notes.sh <game> [tag] (a release's notes), catalog.sh (mods.json)
-.github/workflows/ native.yml and minecraft.yml (CI per folder), release.yml (every game's releases)
-.claude/skills/    release: publishing one game's mod
-tools/dump-types/  lists an assembly's types and members, to find the game's
-dumps/             the dumper's output (gitignored)
+minecraft/            the Fabric mod (a Gradle project): src/main (the mod), src/test (unit tests),
+                      src/gametest (server and client game tests), README.md, PROTOCOL.md, its notices
+native/               the Cargo workspace for the Unity games
+  core/               tokio-mod-core, everything game-free:
+    src/lib.rs          the Game description, DllMain's work, setup, the ini, the main! and marker! macros
+    src/loader.rs       the hook on UnityPlayer's GetProcAddress, the runtimes' init wrappers
+    src/runtime/        one API over IL2CPP (il2cpp.rs) and Mono (mono.rs): classes, methods, fields, Pin
+    src/jobs.rs         the request queue's two ends, the watchdog, frame()
+    src/unity.rs        Unity calls and vector math, call_each_frame
+    src/connection.rs   the WinHTTP WebSocket client; protocol.rs, queue.rs, log.rs, proxy.rs
+  playrooms/          Playrooms' DLL: src/lib.rs (its main! and tick source), src/game/ (its actions), README.md
+  ballpicker/         Ball Picker's DLL, the same shape
+PROTOCOL.md           tokio.mod.v1, the Unity games' contract with Tokio
+scripts/              release-notes.sh, catalog.sh
+tools/dump-types/     lists an assembly's types and members, to find a game's
+.github/workflows/    native.yml and minecraft.yml (CI per folder), release.yml (every game's releases)
+.claude/              rules/ (topic notes) and skills/ (procedures), below
 ```
+
+Each game's README holds what players and maintainers read about it: for a Unity game, its actions, the game calls behind them, how to test it locally and what was checked in the game.
+
+Generated, don't edit: `native/target/`, `minecraft/build/`, `minecraft/run/`, `minecraft/.gradle/`, `dumps/`.
+
+## Topic rules
+
+Notes for one area live in `.claude/rules/`. Claude Code loads each one when it reads or edits a file its `paths` match; read one directly when planning across areas.
+
+**Other agents:** these rules don't load on their own. Before you read or edit files a rule's `paths` match, read that rule.
+
+- `native.md`: the Unity games' DLLs: loading, the runtime API, the main thread, GC handles, the request flow and its timings, the marker
+- `protocol.md`: `tokio.mod.v1` and the socket, the contract with Tokio's mods socket
+- `playrooms.md`: Playrooms' actions: the user's calls and the game's traps
+- `ballpicker.md`: Ball Picker, a Mono game: what it offers and what's decided
+- `minecraft.md`: the Minecraft mod: threads, the world, only the host, hazards, morphs and their attacks, the mobs Tokio spawns
+- `minecraft-tests.md`: the Minecraft mod's unit, server and client game tests
+- `releases.md`: tags, the release workflow, the zips and the catalog Tokio installs from, CI
+
+A rule holds what its reader can't get quickly from the code: the user's calls, marked "(the user's call)"; gotchas, with the reason the obvious way breaks; contracts that other code, saved data or other repos depend on; and couplings between files. It leaves out what reading the code shows, history, and what AGENTS.md or another rule already says. When a change alters what a rule says, update the rule with it. A new area gets its own rule with `paths`.
+
+## Skills
+
+Procedures live in `.claude/skills/<name>/SKILL.md`. Claude Code offers each one as `/<name>` and loads it when a task matches its description.
+
+**Other agents:** before doing one of these tasks, read its `SKILL.md`.
+
+- `verify`: run the checks a change needs
+- `live-check`: check a mod in the real game, and read a crash
+- `add-game`: add a Unity game end to end, Tokio's side included
+- `sync-docs`: update the docs and the other repos a change affects
+- `release`: publish one game's mod, only when the user asks
+
+When a procedure changes, update its skill with it.
 
 ## Architecture
 
-How `native/playrooms` loads and hooks the game is in its `README.md`.
+### The Unity games' mods
 
-- **Threads:** the socket's thread parses each message (`protocol::parse`) and queues the request (`JOBS`) with its socket's outbox. The per-frame tick on the main thread takes the whole queue, runs each request and puts its reply in the outbox; one sender thread per socket sends them one at a time. WinHTTP allows one receive and one send at once. Only the main thread calls IL2CPP.
-- The tick runs only during a shift (it's DayTimeService's Update). A thread answers a request that waited 1 s with no tick: `busy` within 60 s of the last tick (the next shift is loading), else `not_in_game`. The tick answers `failed` for one that waited over 9 s.
-- Before each action the tick asks the game's own busy check (`TwitchEffects.IsBusy`: loading, the day's banner and change, death, a checkpoint) and answers `busy`, which Tokio sends again. Answer `busy` only for what clears by itself soon; `not_now` is final.
-- Managed objects stay in locals within the frame; across frames they're held as GC handles (`il2cpp::Pin`). A raw pointer kept across frames is only compared, to tell a new shift's service from the last.
-- Each lookup (`class!`, `method!`, `field!`) runs once and keeps its result, a missing one too: an action whose game call is gone answers `failed` with the name, the rest keep working. A game exception comes back as `failed` with its text.
-- A panic is caught at each entry from the game (setup, the tick, each request) and on the socket's thread; it never unwinds into the game.
-- The catalog (`game::catalog`) maps each action id to whether it takes an amount. `protocol::parse` checks the id, the action and the amount against it, so the actions only see valid requests. Keep it in step with Tokio's `MOD_ACTIONS[<game>]`.
-- Work spread over frames (the ball rains) is dropped when the shift it was for ends, and on its first throw, so it never fails every frame.
+The game loads the DLL as `version.dll` from its folder. The DLL points UnityPlayer's import of `GetProcAddress` at its own, so it can wrap the runtime's start (`il2cpp_init`, or `mono_jit_init_version`), then runs everything on the game's main thread: once a frame, `frame()` takes the requests the socket's thread queued, runs each with the game's `run` and queues its reply, then runs the game's `tick`. Only the main thread ever calls the game's runtime. The details are in `native.md`.
 
-## Adding a game
+- A game crate is its `main!` (id, name, file stem, exe, catalog, `start`, `run`, `tick`) and its actions. `start` hooks the game's per-frame tick source: Playrooms swaps `DayTimeService.Update`'s code pointer, which ticks only during a shift; Ball Picker subscribes to `Application.onBeforeRender`, which ticks on every frame, menus included.
+- An action ends `ok`, or with a code: `busy` when the game will take it soon (Tokio sends it again every second until it does), `not_now` when it can't here, `not_in_game`, `failed`. Answer `busy` only for what clears by itself.
+- Each action reaches the game through the runtime API, looking up each class, method and field by name the first time. A missing one answers `failed` with its name, and the rest keep working.
+- Each DLL carries the marker `TokioMod/<game>/<version>`, which Tokio reads to tell its installed version from another mod's `version.dll`.
 
-The native approach carries over to another Unity IL2CPP game that imports `version.dll` (or another DLL Windows doesn't load from the system folder): the loader, `il2cpp.rs`, `connection.rs`, `protocol.rs` and `queue.rs` are game-free, and the per-frame hook needs a MonoBehaviour's Update that runs where the actions should.
+### The Minecraft mod
 
-1. Check the game: Unity IL2CPP x64, and a DLL like `version.dll` that it imports from its own folder.
-2. Find what to call with the dumper (below), and try the calls in the game before building actions on them.
-3. Move the game-free modules into a shared crate (a Cargo workspace under `native/`), then add `native/<game>` with its own `game/`, catalog, game id, User-Agent and ini and log names.
-4. Add the game to the README's table, with its `README.md` (actions, game calls, what was checked live).
-5. Tokio's side (in `../tokio`): the game in `MOD_GAMES` and its `MOD_ACTIONS`.
+A client-only Fabric mod: its code runs in the integrated server of the world the player hosts. Tokio's commands run as the host, at their position, with gamemaster permission, so no cheats are needed, and what they make reaches the host alone (the user's call). The details are in `minecraft.md`.
 
-## Finding the game's types
+### Finding a game's types
 
-The mods don't use BepInEx, but it's the quickest way to read a game: its first start generates `BepInEx\interop\*.dll`, wrappers for the game's code (`Assembly-CSharp.dll` mostly, and the game's own packages). Install it in the game on your PC only, and the dumper reads their metadata:
+- **Mono games** (Ball Picker): the game's own assemblies, in `<Game>_Data/Managed`, are plain .NET. The dumper reads them as they are.
+- **IL2CPP games** (Playrooms): install BepInEx in the game on your PC only, and start it once. Its first start generates `BepInEx\interop\*.dll`, wrappers for the game's code, which the dumper reads. The mods don't use BepInEx.
 
 ```sh
-dotnet run --project tools/dump-types -- "<GameDir>\BepInEx\interop\Assembly-CSharp.dll" > dumps/types.txt       # every type
-dotnet run --project tools/dump-types -- "<GameDir>\BepInEx\interop\Assembly-CSharp.dll" ScreenFade > dumps/fade.txt  # members of matching types
+dotnet run --project tools/dump-types -- "<GameDir>\BallPicker_Data\Managed\GolfYard.dll" > dumps/types.txt   # every type
+dotnet run --project tools/dump-types -- "<GameDir>\BepInEx\interop\Assembly-CSharp.dll" ScreenFade        # members of matching types
 ```
 
-- The wrappers list private members too; the native name (`NativeMethodInfoPtr_Kill_Private_Static_Void_0`) says what each was. IL2CPP's C API reaches private members by name all the same.
-- Methods have no bodies: what one does is a guess from its name and signature until tried in the game.
-- Unity services: the mod finds Playrooms' with `Object.FindAnyObjectByType`.
+- IL2CPP's wrappers list private members too; the native name (`NativeMethodInfoPtr_Kill_Private_Static_Void_0`) says what each was. The C APIs reach private members by name all the same.
+- The interop wrappers have no method bodies, so what an IL2CPP method does is a guess from its name and signature until tried in the game. Mono assemblies keep their IL.
 
-## Never commit
+### Never commit
 
-- `target/` (Cargo's build output).
+- `native/target/` or the Gradle build folders.
 - BepInEx (its zip or files), Unity's or a game's DLLs, the interop assemblies.
-- The dumper's output or any other reverse-engineering notes (`dumps/`, type lists, strings): they're derived from the game's code.
-- Build output (`bin/`, `obj/`) and release zips.
-
-## Testing
-
-- **Unit tests** (`cargo test` in `native/playrooms`): parsing and replies, the queue, the catalog, the reply with no tick, the clock's limits and the vector math.
-- **Against Tokio:** run Tokio with `yarn dev` (in `../tokio`), turn the game on in **Games**, copy `target/release/version.dll` next to `Playrooms.exe` with the game closed (Windows keeps the DLL in use while it runs) and start the game. `TokioPlayrooms.log` next to the exe shows "Connected to Tokio"; actions run once a shift is on. Use **Test** on an action. Ask the user first: it needs the game, and only they launch it.
-- What was checked in the game is in each game's `README.md`. An action stays out of Tokio's catalog until it's checked.
-
-## Releasing
-
-Use the `release` skill (`.claude/skills/release/SKILL.md`), only when the user asks, one game at a time. The user does the pushing.
-
-1. Change the game's version (`minecraft/gradle.properties`, or `native/<game>/Cargo.toml`, whose DLL's marker and User-Agent take it), and commit it as `chore(release): <game> <version>`.
-2. Tag it `<game>-v<version>` (`playrooms-v0.1.0`), lightweight, and hand the user the push commands.
-3. The Release workflow (`.github/workflows/release.yml`) fails unless the tag matches the version. It builds and tests that mod, publishes the release with its file (`tokio-<version>.jar`, or `tokio-<game>-<version>.zip` holding the DLL renamed `version.dll`: the zip keeps two games' `version.dll` downloads apart), marks it latest, and uploads `mods.json`.
-
-- The catalog: each game's newest published release with its file's URL, size and SHA-256, and for Minecraft the jar's own `depends.minecraft`. Every release carries all of it, so `releases/latest/download/mods.json` is always whole; Tokio's parser mirrors its format (`.claude/rules/mod-installs.md` in Tokio). Run the workflow by hand to rebuild it alone onto the latest release, after a release made some other way.
-- The notes: `scripts/release-notes.sh <game> [tag]`: the commits under the game's folders since its previous tag, grouped like Tokio's, without merges and `chore(release)` commits. A rerun only replaces the files, so notes edited on GitHub are kept.
-- GitHub's "latest release" is the whole repository's, so nothing links to it for one game: link the game's releases search (`releases?q=<game>`) or Tokio's docs.
-
-## Conventions
-
-- 4 spaces, LF line endings (`.gitattributes`); the Minecraft mod uses tabs (`minecraft/.editorconfig`). Rust: `cargo fmt` (120 columns) and no clippy warnings. The dumper's C#: nullable on. Comments only for the why.
-- Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`), subject under 100 characters, body wrapped at 72 columns. Never add Co-Authored-By or "Generated with" lines.
-- Don't push or publish; the user does.
-- Keep `PROTOCOL.md`, each game's `README.md` and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
+- The dumper's output or any other reverse-engineering notes (`dumps/`, type lists, strings, disassembly): they're derived from the games' code.
 
 ## Licensing
 
-- The mods are MIT. `THIRD_PARTY_NOTICES.md` lists what the native DLLs hold; keep it current. They hold this project's code, Rust's standard library (MIT or Apache-2.0) and Microsoft's C runtime, nothing else. The Minecraft mod's notices and licensing rules are in `minecraft/`.
-- Ask before adding any dependency, and never a copyleft one to the mods.
-- Don't copy code from other mods or from the games.
+The mods are MIT. Treat license compliance as part of every change.
+
+- A Unity game's DLL holds this project's code, Rust's standard library (MIT or Apache-2.0) and Microsoft's C runtime, nothing else. `THIRD_PARTY_NOTICES.md` lists them; keep it current.
+- The Minecraft mod's jar holds only its code, resources and `LICENSE`. Fabric Loader and Fabric API (Apache-2.0) are installed by players, not bundled. Its notices are `minecraft/THIRD_PARTY_NOTICES.md`.
+- Ask before adding any dependency, and never a copyleft one (GPL, AGPL, LGPL, MPL) to a mod.
+- Don't copy code from other mods or from the games. The mods contain none of the games' code: they call it at runtime.
 - No game has a mod policy we know of. Ask the user before releasing a mod for a new game; they may want to ask its developer first.
+- Keep "Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft." and the TikTok notice in the Minecraft README, and don't put "Minecraft" in the mod's name. Keep "Not made, approved or supported by the games' developers." in the root README.
+
+## CI and releases
+
+- CI runs per folder: `native.yml` (fmt, clippy, the tests and the release build on Windows, the DLLs as artifacts) and `minecraft.yml` (`./gradlew build` on Java 25).
+- To release, use the `release` skill, only when the user asks. A release reaches players, and Tokio's automatic updates, as soon as the workflow publishes it. The rest is in `releases.md`.
+
+## Website
+
+Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) documents each game's install and actions on its Games page, in English and Spanish, and links each mod's newest file (`getModDownload`). Update it when a game's install, actions or settings change, or a game is added. The `sync-docs` skill says where.
+
+## Other repos
+
+Each has its own `AGENTS.md`, and the `sync-docs` skill says what a change needs there.
+
+- Tokio, `tokio-app/tokio` (`../tokio`):
+  - The Unity games' side of `tokio.mod.v1` is its mods socket (`MODS_PORT`, `MOD_PROTOCOL`, `MOD_ACTIONS`), in its `.claude/rules/mods.md`.
+  - The Minecraft mod's protocol is in its `.claude/rules/minecraft-connection.md`, and the commands it sends in `minecraft-commands.md`.
+  - Installing and updating the mods from the catalog is in its `.claude/rules/mod-installs.md`.
+- The website, `tokio-app/website` (`../tokio-web`).
+
+## Conventions
+
+- 4 spaces, LF line endings (`.gitattributes`); the Minecraft mod uses tabs (`minecraft/.editorconfig`), with CRLF for `.bat`. Rust: `cargo fmt` (120 columns) and no clippy warnings. The dumper's C#: nullable on. Comments only for the why, in English.
+- Text a mod shows the player is short and plain: "Connected to Tokio." No prefixes like `[Tokio]`, no colors beyond the game's own for errors.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`), subject under 100 characters, body wrapped at 72 columns. Never add Co-Authored-By or "Generated with" lines.
+- Don't push or publish; the user does. Hand them the commands.
+- Keep `PROTOCOL.md`, `minecraft/PROTOCOL.md`, each game's README and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
+- Only the user starts the games: ask them before a check in the game, and to close a game before its DLL is replaced (Windows keeps it in use while the game runs).

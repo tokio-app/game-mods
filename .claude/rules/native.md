@@ -1,0 +1,43 @@
+---
+paths:
+  - "native/core/**"
+  - "native/*/src/lib.rs"
+  - "native/Cargo.toml"
+  - "native/.cargo/**"
+---
+
+# The Unity games' DLLs
+
+## Loading
+
+- UnityPlayer.dll imports `version.dll`, which isn't one of Windows' known DLLs, so the game loads the one in its own folder. `version_dll_exports!()` passes Windows' 17 functions on to the real one in the system folder, so each game crate must invoke it (through `main!`): the exports live in the game's own DLL.
+- `DllMain` only patches UnityPlayer's import of `GetProcAddress` (`loader.rs`), and only in the game's exe (`Game.exe`): its crash handler loads the same folder's `version.dll`. Keep DllMain to that: it runs under Windows' loader lock, before UnityPlayer's own DllMain.
+- **IL2CPP:** the wrapper for `il2cpp_init` calls the real one and sets up right after, on the main thread, with the game's assemblies loaded.
+- **Mono:** `mono_jit_init_version` only starts the runtime; Unity loads the assemblies later. So its wrapper loads the API and records the main thread, and setup waits for Unity's first `mono_runtime_invoke` on that thread once `UnityEngine.Application` resolves. Unity keeps the pointer it got, so that wrapper stays for good and only passes calls on after setup.
+- The C runtime is linked in (`+crt-static`): the game can't start at all when `version.dll` fails to load, and players may not have the VC++ runtime.
+- Two cdylibs named `version` in one workspace overwrite each other's file, so each game's lib is `tokio_<game>` and the release renames it to `version.dll` (`releases.md`).
+
+## The main thread
+
+- Never call the runtime (IL2CPP or Mono) off the game's main thread. Both garbage collectors stop the game when a thread they don't know allocates: the first spike called IL2CPP from its own thread and crashed at start with "Fatal error in GC: Collecting from unknown thread". The socket's threads never touch the runtime, nor a game or Unity type.
+- Both collectors are Boehm: they don't move objects, and they scan the main thread's stack but not the DLL's heap. So managed pointers stay in locals within the frame that got them, and what's kept across frames is held through a GC handle (`Pin`). A raw pointer kept across frames is only compared, to tell a new shift's service from the last.
+- `Pin` holds a `usize`. This IL2CPP's handles are pointers into its handle table, and a `u32` cut them in half: the first read after a jumpscare started crashed the game (`gchandle_get_target` masks the pointer to its 8 KB block). Mono's `mono_gchandle_new` returns a real `u32`, widened.
+- A panic is caught at each entry from the game (setup, `frame`, each request) and on the socket's thread; it never unwinds into the game.
+
+## The runtime API
+
+- `runtime::` is one API over both backends; game code and `unity.rs` don't know which runs. A function a backend lacks is added to both, behind the same signature.
+- Lookups (`class!`, `method!`, `field!`) run once and keep their result, a missing one too: an action whose game call is gone answers `failed` with the name, and the rest keep working. So a lookup must never run before the game's assemblies are loaded, or its failure is kept for good.
+- `Method::call` takes, per argument, the object for a reference type, a pointer to the value for a value type, and a pointer to the storage for `out` and `ref`. A value type comes back boxed. The game's exception comes back as its text (`failed`).
+- Mono: `mono_string_new`, `mono_type_get_object` and `mono_object_new` take the domain; field lookups walk the parent classes by hand; "generic" is read from the method's full name.
+
+## Requests and timings (a contract with Tokio's timeouts)
+
+- `jobs::frame` runs every queued request, then the game's `tick`. The tick source decides when actions can run at all: Playrooms' ticks only during a shift, Ball Picker's on every frame, so Ball Picker's `run` answers `not_in_game` itself outside a session.
+- Tokio fails a step with no answer after 10 s, so work that waited over 9 s (`MAX_WAIT`) answers `failed` and never runs late.
+- With no tick for 1 s (`NO_SHIFT_AFTER`), the watchdog answers a request itself: `busy` within 60 s of the last tick (`LOADING_FOR`: nothing ticks while the next shift loads), else `not_in_game`.
+- `busy` is the event queue's signal: Tokio sends the step again every second with no time limit, one queue per action, and nothing is dropped for a busy game (the user's call). Answer `busy` only for what clears by itself soon (a scare playing, dying, loading, the game's own busy check); `not_now` is final.
+
+## The marker (a contract with Tokio)
+
+- `main!` embeds `TokioMod/<id>/<version>` (`marker!`) in a `#[used]` static, also passed through `black_box` in DllMain so LTO keeps it. Tokio reads an installed `version.dll` for it to know its version and to never take another mod's `version.dll` for its own (`../tokio`'s `.claude/rules/mod-installs.md`). The release workflow refuses a DLL without it. The version is the crate's, digits and dots only (a test checks it).
