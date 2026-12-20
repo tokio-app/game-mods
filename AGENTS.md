@@ -34,6 +34,7 @@ export JAVA_HOME="/c/Program Files/Microsoft/jdk-25.0.4.101-hotspot"
 bash scripts/release-notes.sh <game> [tag]   # a release's notes
 bash scripts/catalog.sh                      # mods.json from the published releases (needs gh)
 dotnet run --project tools/dump-types -- <assembly.dll> [type filter] > dumps/<name>.txt
+dotnet run --project tools/dump-types -- <assembly.dll> <type filter> --il [method filter]   # a Mono game's IL, calls and strings resolved
 ```
 
 Set `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` for every `dotnet` command. The `verify` skill picks the checks a change needs.
