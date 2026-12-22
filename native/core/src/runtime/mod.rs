@@ -253,10 +253,15 @@ pub fn read_string(s: Obj) -> Option<String> {
     }
 }
 
-/// The elements of a managed array of references, read while the array is alive.
-pub fn array_get(array: Obj, index: usize) -> Obj {
+/// Where a managed array's elements start, good while the array is alive.
+pub fn array_items<T>(array: Obj) -> *mut T {
     // Il2CppArray and MonoArray alike: object header (16), bounds (8), length (8), then the elements
-    unsafe { *((array as *const u8).add(32) as *const Obj).add(index) }
+    (array as *mut u8).wrapping_add(32) as *mut T
+}
+
+/// An element of a managed array of references, read while the array is alive.
+pub fn array_get(array: Obj, index: usize) -> Obj {
+    unsafe { *array_items::<Obj>(array).add(index) }
 }
 
 pub fn array_len(array: Obj) -> usize {
@@ -268,8 +273,7 @@ pub fn array_len(array: Obj) -> usize {
 }
 
 /// A managed object kept across frames: the collector won't take it while the handle lives.
-/// IL2CPP's handles are pointers (a u32 cut them in half and crashed the game); Mono's u32s are
-/// widened.
+/// The handles are pointers on both runtimes: a u32 cut them in half and crashed each game.
 pub struct Pin(usize);
 
 impl Pin {

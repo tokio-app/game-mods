@@ -39,9 +39,9 @@ api! {
     field_set_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_get_parent: fn(Ptr) -> Ptr;
     field_static_get_value: fn(Ptr, Ptr, *mut c_void) -> ();
-    gchandle_new: fn(Obj, i32) -> u32;
-    gchandle_get_target: fn(u32) -> Obj;
-    gchandle_free: fn(u32) -> ();
+    gchandle_new_v2: fn(Obj, i32) -> usize;
+    gchandle_get_target_v2: fn(usize) -> Obj;
+    gchandle_free_v2: fn(usize) -> ();
     array_length: fn(Obj) -> usize;
 }
 
@@ -213,14 +213,15 @@ pub unsafe fn array_len(array: Obj) -> usize {
     (api().array_length)(array)
 }
 
+// Unity's Mono hands out pointers; the functions without _v2 keep 32 bits of them and crash
 pub unsafe fn gchandle_new(obj: Obj) -> usize {
-    (api().gchandle_new)(obj, 0) as usize
+    (api().gchandle_new_v2)(obj, 0)
 }
 
 pub unsafe fn gchandle_target(handle: usize) -> Obj {
-    (api().gchandle_get_target)(handle as u32)
+    (api().gchandle_get_target_v2)(handle)
 }
 
 pub unsafe fn gchandle_free(handle: usize) {
-    (api().gchandle_free)(handle as u32)
+    (api().gchandle_free_v2)(handle)
 }

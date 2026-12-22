@@ -21,7 +21,7 @@ paths:
 
 - Never call the runtime (IL2CPP or Mono) off the game's main thread. Both garbage collectors stop the game when a thread they don't know allocates: the first spike called IL2CPP from its own thread and crashed at start with "Fatal error in GC: Collecting from unknown thread". The socket's threads never touch the runtime, nor a game or Unity type.
 - Both collectors are Boehm: they don't move objects, and they scan the main thread's stack but not the DLL's heap. So managed pointers stay in locals within the frame that got them, and what's kept across frames is held through a GC handle (`Pin`). A raw pointer kept across frames is only compared, to tell a new shift's service from the last.
-- `Pin` holds a `usize`. This IL2CPP's handles are pointers into its handle table, and a `u32` cut them in half: the first read after a jumpscare started crashed the game (`gchandle_get_target` masks the pointer to its 8 KB block). Mono's `mono_gchandle_new` returns a real `u32`, widened.
+- `Pin` holds a `usize`. This IL2CPP's handles are pointers into its handle table, and a `u32` cut them in half: the first read after a jumpscare started crashed the game (`gchandle_get_target` masks the pointer to its 8 KB block). Mono's are pointers too: only its `mono_gchandle_*_v2` functions take them whole, and the ones without `_v2` crashed Ball Picker the same way.
 - A panic is caught at each entry from the game (setup, `frame`, each request) and on the socket's thread; it never unwinds into the game.
 
 ## The runtime API
