@@ -24,7 +24,7 @@ extern "system" {
 
 /// From DllMain: UnityPlayer.dll's imports are bound by then, and its own DllMain hasn't run.
 pub(crate) unsafe fn hook_unity() {
-    hook_import("UnityPlayer.dll", "kernel32.dll", "GetProcAddress", get_proc_address_hook as usize);
+    hook_import("UnityPlayer.dll", "kernel32.dll", "GetProcAddress", get_proc_address_hook as *const () as usize);
 }
 
 /// Points one entry of a module's import table at another function.
@@ -78,9 +78,9 @@ unsafe extern "system" fn get_proc_address_hook(module: *mut c_void, name: *cons
         return found;
     }
     let (real, wrapper) = match CStr::from_ptr(name).to_bytes() {
-        b"il2cpp_init" => (&REAL_IL2CPP_INIT, il2cpp_init_hook as usize),
-        b"mono_jit_init_version" => (&REAL_MONO_INIT, mono_jit_init_version_hook as usize),
-        b"mono_runtime_invoke" => (&REAL_MONO_INVOKE, mono_runtime_invoke_hook as usize),
+        b"il2cpp_init" => (&REAL_IL2CPP_INIT, il2cpp_init_hook as *const () as usize),
+        b"mono_jit_init_version" => (&REAL_MONO_INIT, mono_jit_init_version_hook as *const () as usize),
+        b"mono_runtime_invoke" => (&REAL_MONO_INVOKE, mono_runtime_invoke_hook as *const () as usize),
         _ => return found,
     };
     real.store(found as usize, Ordering::SeqCst);

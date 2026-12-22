@@ -29,7 +29,7 @@ fn start() -> Result<(), String> {
     let slot = update.code_slot();
     unsafe {
         ORIGINAL_UPDATE.store(slot.read(), Ordering::SeqCst);
-        slot.write(update_hook as usize);
+        slot.write(update_hook as *const () as usize);
     }
     Ok(())
 }
