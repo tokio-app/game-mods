@@ -31,7 +31,7 @@ Build them one by one with the `live-check` skill. An action joins the catalog, 
 
 ## 5. Tokio's side (`../tokio`)
 
-Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as the template: `MOD_GAMES`, `settings.games.<game>` and its default, `GamesService.status()`, `MOD_ACTIONS.<game>` (units, `max`, `holiday`), `MOD_DOCS_URLS` (an anchor on the website's games page), the locale names in English and Spanish, its `GameArt` (Tokio's own drawing, not the game's logo), MCP's `<game>` and `<game>_overlay` sections, its row in the install table of `.claude/rules/mod-installs.md` (Steam app id and exe), and the tests that list the games. Its `AGENTS.md` decides who does what there.
+Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as the template: `MOD_GAMES`, `settings.games.<game>` and its default, `GamesService.status()`, `MOD_ACTIONS.<game>` (units, `max`, `holiday`), `MOD_DOCS_URLS` (an anchor on the website's games page), the locale names in English and Spanish, its `GameArt` (Tokio's own drawing, not the game's logo), MCP's `<game>` and `<game>_overlay` sections, its `MOD_TARGETS` entry in `src/main/services/games/install.ts` (Steam app id and exe), and the tests that list the games. Its `AGENTS.md` decides who does what there.
 
 ## 6. The website and the release
 

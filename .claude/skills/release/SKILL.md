@@ -18,7 +18,7 @@ A release is what players download, and what Tokio installs and updates from, as
 
 ## Steps
 
-1. Check the branch: `main`, clean and level with `origin/main` (`git fetch origin`, then `git status --short --branch`). If anything is off, stop and tell the user.
+1. Check the branch: `main`, clean and level with `origin/main` (`git fetch origin`, then `git status --short --branch`). Check that CI passed on the game's last change: `gh run list --workflow native.yml --branch main --limit 1`, or `minecraft.yml`. It builds on the newest stable Rust, whose clippy can refuse what an older one here accepts, and the release runs the same checks. If anything is off, stop and tell the user.
 2. Pick the version: the argument if there is one, otherwise propose one from the game's Conventional Commits since its last tag (`bash scripts/release-notes.sh <game>`): while the version is `0.x`, a `feat!:` or other breaking change bumps the minor, anything else the patch. A new first number is a breaking update, which Tokio never installs on its own. Confirm it with the user.
 3. Run the checks:
    - Minecraft, with JDK 25 (in Git Bash, `export JAVA_HOME="/c/Program Files/Microsoft/jdk-25.0.4.101-hotspot"`), in `minecraft/`: `./gradlew build` passes, and `build/libs/tokio-<version>.jar` holds only `com/ialfaro/tokio/`, `assets/tokio/`, `fabric.mod.json`, `tokio.mixins.json`, `LICENSE_tokio` and the manifest (`unzip -l`).
