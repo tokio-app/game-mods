@@ -60,7 +60,8 @@ Checked on 2026-12-22 on the open field, with the player saying what they saw:
 - `rain_balls` with 50, 1,000 and 10,000: they fall, stay and look right. 1,000,000 dropped the 232,511 the field had left and stopped. It took 14 minutes, about 7 frames a second on an Intel Iris Xe at 98%; the game kept running and answering.
 - After those, the saved field still had 255,315 balls, the collected ones included: none lost, none twice.
 - That save loads again with the balls where they fell.
+- `rain_balls` with 10,000 and only 752 to be had brought back all 205 collected balls and stopped: the save had no empty place left, and the collected total and the money stayed.
 
 Left out: a burst with the sim's own `SandBurst`. It only digs balls out of sand piles, and does nothing on grass.
 
-Not checked: a rain that brings collected balls back, the `busy` answers while paused and during the finale, `slow_walk` replacing a running `fast_walk`, quitting to the menu with a timed action on, and `money_take` with more than the balance.
+Not checked: the `busy` answers while paused and during the finale, `slow_walk` replacing a running `fast_walk`, quitting to the menu with a timed action on, and `money_take` with more than the balance.
