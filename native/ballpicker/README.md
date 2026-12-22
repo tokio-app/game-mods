@@ -23,7 +23,7 @@ Each one needs a game session: without a `GolfYard.Gameplay.GameSession` in the 
 | --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `money_give`    | dollars | Gives that much money                                                                                                                                  | `GameSession.get_Economy()`, then `Economy.EarnCents(dollars × Economy.CentsPerDollar)`                                                                                        |
 | `money_take`    | dollars | Takes that much money, or all of it when the player has less                                                                                           | `Economy.get_Cents()`, then `Economy.TrySpendCents` with the smaller of the two; nothing to take answers `ok`                                                                  |
-| `ball_burst`    |         | Throws the balls within 5 m of the player up (3–5.5 m/s) and out (2–4.5 m/s)                                                                           | `BallSimSystem.SandBurst(player's x and z, 5, seed, (2, 4.5, 3, 5.5))` on `GameSession.sim`: the burst that digs out a sand pile (its own is 0.6–1.8 out, 1.6–2.6 up)          |
+| `rain_balls`    | balls   | Drops that many real balls around the player, to be collected and paid as usual. `not_now` when the field has none left to drop                        | `BallSimSystem.ReadbackAllSync()`, then for each ball `GraphicsBuffer.SetData(balls, i, i, 1)` on `BallSimCore.get_Balls()`, and `ForceGateOpen(1)` (below)                    |
 | `empty_bag`     |         | Empties the bag: its balls are lost, neither paid nor dropped back on the field. The bag on screen shows 0                                             | `GameSession.get_Bag()`, then `Bag.Clear()` (raises `Bag.Changed`, which the HUD follows)                                                                                      |
 | `teleport`      |         | The game's Unstuck: out of the cart, the player back where the session started, the cart back to its start, with the game's "unstuck" notice           | `GameSession.Unstuck()`; a flying player, whom it leaves in place, also gets `PlayerController.WarpTo(_playerHomePos)` and `SetLookDirection(_playerHomeYaw, 0)`               |
 | `cart_kick`     |         | Gets the player out of the cart, where the game's own exit puts them. `not_now` when they aren't in it or have no cart yet                             | `CartController.Exit()` on `GameSession.cart`, when `get_IsDriving()`                                                                                                          |
@@ -38,7 +38,12 @@ Each one needs a game session: without a `GolfYard.Gameplay.GameSession` in the 
 
 - **Timed actions** (`camera_shake`, `fly`, the boosts): the same one sent while it runs adds its seconds; a spin adds its turn. Another boost of the same upgrade (a fast walk during a slow one) replaces the running one. They run on game time (`Time.time`), so the pause holds them, and each ends on time, or early when the session ends: at its main menu they're undone, and a session that's gone takes them with it. During the finale the shake and the spin wait, and the fly turns off until it's over.
 - **The boosts** use the game's cheat overrides, which it keeps only in memory (`UpgradeService.ExportLevels` saves the levels, not the overrides). Each starts from what the upgrade gives at that moment and ends by clearing its overrides, which also clears one the player set themselves on the same upgrade.
-- **Ball rains are left out:** adding balls means reading the whole GPU sim back and uploading it with more (`ReadbackAllSync`, `UploadState`), and `UploadState` is the sim's load path: it resets the yard's starting count (`InitialAliveCount`) and the collected counters still on their way back from the GPU, and each new ball needs its zone and surface packed right, which the zone counts read. The field is saved with the save on quit, so a mistake would stay in it.
+- **The ball rain** never makes the field's list longer. The game loads a saved field only when its number of balls is the one it ships with (255,315), and otherwise starts a fresh field: one ball more would undo the player's whole progress. `UploadState`, the game's own way to load balls, also resets the starting count and the collected counters.
+  - It takes plain balls at rest on open ground, the last yard's first and from the top of its heaps. Golden and mossy balls, sand piles and anything within 30 m of the player stay.
+  - When the field has too few, it makes new plain balls in the places of collected ones, so a clean yard still gets its rain. Those can be collected and paid again. The game's collected total only grows, and its checks look at how much it grew, not at the ball count.
+  - They fall within 5 m of the player from 6–10 m up, inside the fences, 40 a frame, each counting for the yard it lands in. That yard takes longer to finish; a finished one stays finished.
+  - There's no cap (the user's call, as in Playrooms): a rain ends when every ball it may take has fallen once, about 246,000 in any save. Several rains add up. A pause, a load or the main menu holds them.
+  - Each read of the field gives the next 2,000 balls, moved within a second or so: one collected in between would come back.
 
 ## Checked in the game
 
@@ -49,6 +54,13 @@ Checked on 2026-12-20 against the game with a stand-in for Tokio:
 - At the main menu they answer `not_in_game`: there's no `GameSession` there at all, so the `UiState.MainMenu` reading after it hasn't been needed yet.
 - Before the first tick, the watchdog answers `not_in_game` ("The game isn't running its frames").
 
-Still to check: that the money on screen changes by the amounts (the replies only say the game took them), and `money_take` with more than the balance (it takes what's there; not tried on a real save, since it would empty it).
+Checked on 2026-12-22 on the open field, with the player saying what they saw:
 
-Not checked yet: `ball_burst`, `empty_bag`, `teleport`, `cart_kick`, `cart_recall`, `camera_shake`, `spin`, `fly`, `fast_walk`, `slow_walk`, `super_collect` and `tiny_bag`, and the `busy` answers while paused and during the finale.
+- `fast_walk`, `slow_walk`, `tiny_bag`, `super_collect`, `camera_shake` (two add their seconds), `spin`, `fly`, `teleport`, `empty_bag`, `cart_kick` and `cart_recall`, which answers `not_now` without a cart and while the player is in it. The cart is the fourth yard's reward.
+- `rain_balls` with 50, 1,000 and 10,000: they fall, stay and look right. 1,000,000 dropped the 232,511 the field had left and stopped. It took 14 minutes, about 7 frames a second on an Intel Iris Xe at 98%; the game kept running and answering.
+- After those, the saved field still had 255,315 balls, the collected ones included: none lost, none twice.
+- That save loads again with the balls where they fell.
+
+Left out: a burst with the sim's own `SandBurst`. It only digs balls out of sand piles, and does nothing on grass.
+
+Not checked: a rain that brings collected balls back, the `busy` answers while paused and during the finale, `slow_walk` replacing a running `fast_walk`, quitting to the menu with a timed action on, and `money_take` with more than the balance.

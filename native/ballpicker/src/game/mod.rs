@@ -1,6 +1,7 @@
 //! Ball Picker's actions (Tokio's MOD_ACTIONS.ballpicker), run on the main thread from the per-frame
 //! tick. The tick runs on every frame, menus included, so each action checks for a game session.
 
+mod balls;
 mod chaos;
 mod timed;
 
@@ -14,7 +15,7 @@ use tokio_mod_core::unity;
 const ACTIONS: &[(&str, bool)] = &[
     ("money_give", true),
     ("money_take", true),
-    ("ball_burst", false),
+    ("rain_balls", true),
     ("empty_bag", false),
     ("camera_shake", true),
     ("spin", false),
@@ -39,7 +40,7 @@ pub fn run(request: &Request, _: Obj) -> Reply {
     let done = match request.action.as_str() {
         "money_give" => money_give(request.amount),
         "money_take" => money_take(request.amount),
-        "ball_burst" => playing().and_then(chaos::ball_burst),
+        "rain_balls" => playing().and_then(|s| balls::rain(s, request.amount)),
         "empty_bag" => playing().and_then(chaos::empty_bag),
         "teleport" => playing().and_then(chaos::teleport),
         "cart_kick" => playing().and_then(chaos::cart_kick),
@@ -55,12 +56,16 @@ pub fn run(request: &Request, _: Obj) -> Reply {
     done.err().unwrap_or(Reply::Done)
 }
 
-/// The timed effects, after the frame's requests ran.
+/// The ball rain and the timed effects, after the frame's requests ran.
 pub fn tick(_: Obj) {
+    static RAIN: Once = Once::new();
     static TIMED: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
+    }
+    if let Err(e) = balls::tick() {
+        RAIN.log(&format!("Ball rain: {e}"));
     }
 }
 
