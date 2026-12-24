@@ -213,6 +213,11 @@ impl Field {
         unsafe { rt!(field_set(obj, self.0, by_reference(&mut value))) }
     }
 
+    /// Points a static field of a reference type at an object.
+    pub fn set_static(self, value: Obj) {
+        unsafe { rt!(field_static_set(self.0, value)) }
+    }
+
     /// A static field's value, a constant's too.
     pub fn get_static<T: Copy>(self) -> T {
         let mut value = std::mem::MaybeUninit::<T>::zeroed();
@@ -283,6 +288,17 @@ pub fn array_len(array: Obj) -> usize {
     } else {
         unsafe { rt!(array_len(array)) }
     }
+}
+
+/// The objects in a List<T> of a reference type, good within the frame while the list is alive.
+pub fn list_items(list: Obj) -> Result<Vec<Obj>, String> {
+    if list.is_null() {
+        return Ok(Vec::new());
+    }
+    let class = Class::of(list);
+    let items: Obj = class.field("_items")?.get(list);
+    let size: i32 = class.field("_size")?.get(list);
+    Ok((0..size as usize).map(|i| array_get(items, i)).collect())
 }
 
 /// A managed object kept across frames: the collector won't take it while the handle lives.

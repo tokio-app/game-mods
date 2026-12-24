@@ -39,6 +39,7 @@ api! {
     field_set_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_get_parent: fn(Ptr) -> Ptr;
     field_static_get_value: fn(Ptr, Ptr, *mut c_void) -> ();
+    field_static_set_value: fn(Ptr, Ptr, *mut c_void) -> ();
     gchandle_new_v2: fn(Obj, i32) -> usize;
     gchandle_get_target_v2: fn(usize) -> Obj;
     gchandle_free_v2: fn(usize) -> ();
@@ -190,6 +191,14 @@ pub unsafe fn field_static_get(field: Ptr, out: *mut c_void) {
     let vtable = (a.class_vtable)(domain(), (a.field_get_parent)(field));
     if !vtable.is_null() {
         (a.field_static_get_value)(vtable, field, out)
+    }
+}
+
+pub unsafe fn field_static_set(field: Ptr, value: Obj) {
+    let a = api();
+    let vtable = (a.class_vtable)(domain(), (a.field_get_parent)(field));
+    if !vtable.is_null() {
+        (a.field_static_set_value)(vtable, field, value)
     }
 }
 

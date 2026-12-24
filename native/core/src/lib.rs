@@ -21,6 +21,7 @@ pub mod protocol;
 pub mod proxy;
 pub mod queue;
 pub mod runtime;
+pub mod timer;
 pub mod unity;
 
 pub use jobs::frame;

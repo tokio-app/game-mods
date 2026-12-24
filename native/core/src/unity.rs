@@ -154,6 +154,12 @@ pub fn game_object(component: Obj) -> Result<Obj, String> {
     method!("UnityEngine", "Component", "get_gameObject", 0)?.call(component, &mut [])
 }
 
+/// A game object's component of a class, or null.
+pub fn get_component(game_object: Obj, class: Class) -> Result<Obj, String> {
+    method!("UnityEngine", "GameObject", "GetComponent", 1, "System.Type")?
+        .call(game_object, &mut [class.type_object()])
+}
+
 pub fn position(transform: Obj) -> Result<Vec3, String> {
     unbox(method!("UnityEngine", "Transform", "get_position", 0)?.call(transform, &mut [])?)
 }
@@ -286,6 +292,11 @@ pub fn random() -> f32 {
 
 pub fn range(min: f32, max: f32) -> f32 {
     min + random() * (max - min)
+}
+
+/// One of them, at random.
+pub fn pick<T: Copy>(items: &[T]) -> T {
+    items[((random() * items.len() as f32) as usize).min(items.len() - 1)]
 }
 
 /// A point within the unit circle, as (x, y).
