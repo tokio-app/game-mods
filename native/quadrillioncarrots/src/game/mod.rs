@@ -7,10 +7,12 @@
 //! those are what the mod goes by. A renamed method is found by what it takes, only when it's the one.
 
 mod carrots;
+mod creatures;
 mod field;
 mod money;
 mod player;
 mod timed;
+mod tools;
 mod view;
 
 use std::ptr::null_mut;
@@ -33,11 +35,26 @@ macro_rules! its {
 }
 pub(crate) use its;
 
+/// A method the game's obfuscator renames, looked up once by what it takes, through an object.
+macro_rules! taking {
+    ($obj:expr, $($param:literal),+ $(,)?) => {{
+        static METHOD: std::sync::OnceLock<Result<tokio_mod_core::runtime::Method, String>> =
+            std::sync::OnceLock::new();
+        METHOD.get_or_init(|| tokio_mod_core::runtime::Class::of($obj).method_taking(&[$($param),+])).clone()
+    }};
+}
+pub(crate) use taking;
+
 /// Each action id, and whether it takes an amount. The timed effects follow (`catalog`).
 const ACTIONS: &[(&str, bool)] = &[
     ("carrots", true),
+    ("carrots_back", true),
     ("fill_bag", false),
     ("burst_bag", false),
+    ("exploding_carrot", false),
+    ("mandrake", false),
+    ("air_strike", false),
+    ("random_tool", false),
     ("cash", true),
     ("robbery", true),
     ("launch", false),
@@ -50,7 +67,8 @@ const ACTIONS: &[(&str, bool)] = &[
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
-    ACTIONS.iter().copied().chain(timed::EFFECTS.iter().map(|e| (e.id, true))).collect()
+    let tools = tools::actions().map(|id| (id, false));
+    ACTIONS.iter().copied().chain(tools).chain(timed::EFFECTS.iter().map(|e| (e.id, true))).collect()
 }
 
 /// Runs one request.
@@ -71,8 +89,13 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
     let (id, amount) = (request.action.as_str(), request.amount);
     match id {
         "carrots" => carrots::to_sell(scene, amount),
+        "carrots_back" => carrots::back(scene, amount),
         "fill_bag" => carrots::fill_bag(scene),
         "burst_bag" => carrots::burst_bag(scene),
+        "exploding_carrot" => creatures::exploding_carrot(scene),
+        "mandrake" => creatures::mandrake(scene),
+        "air_strike" => tools::air_strike(scene),
+        "random_tool" => tools::random_tool(scene),
         "cash" => money::cash(scene, amount),
         "robbery" => money::robbery(scene, amount),
         "launch" => player::launch(scene),
@@ -81,6 +104,7 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
         "spin" => timed::spin(scene),
         "teleport" => player::teleport(scene),
         "to_start" => player::to_start(scene),
+        _ if tools::start(scene, id)? => Ok(()),
         _ => timed::start(scene, id, amount),
     }
 }
@@ -93,12 +117,16 @@ fn unknown(id: &str) -> Reply {
 pub fn tick(_: Obj) {
     static TIMED: Once = Once::new();
     static CARROTS: Once = Once::new();
+    static CREATURES: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
     }
     if let Err(e) = carrots::tick() {
         CARROTS.log(&format!("Carrots: {e}"));
+    }
+    if let Err(e) = creatures::tick() {
+        CREATURES.log(&format!("Creatures: {e}"));
     }
 }
 
@@ -107,6 +135,21 @@ pub fn after_input(player: Obj) {
     static INPUT: Once = Once::new();
     if let Err(e) = timed::after_input(player) {
         INPUT.log(&format!("The input: {e}"));
+    }
+}
+
+/// Right before the game reads which tool the player picks, and right after, on every frame.
+pub fn before_pick(selector: Obj) {
+    static PICKING: Once = Once::new();
+    if let Err(e) = tools::picking(selector) {
+        PICKING.log(&format!("The player's tools: {e}"));
+    }
+}
+
+pub fn after_pick() {
+    static PICKED: Once = Once::new();
+    if let Err(e) = tools::picked() {
+        PICKED.log(&format!("The player's own tools: {e}"));
     }
 }
 
@@ -191,11 +234,8 @@ fn notice(request: &Request) -> Result<(), String> {
     let line = string(&notice_line(who, request.cause.as_deref()));
     let text = method!("TryMyGames.Common", "SmartString", "FromString", 1)?.call(null_mut(), &mut [line])?;
     let mut text: [usize; 3] = unbox(text)?;
-    static SHOW: std::sync::OnceLock<Result<tokio_mod_core::runtime::Method, String>> = std::sync::OnceLock::new();
-    let show = SHOW.get_or_init(|| {
-        tokio_mod_core::runtime::Class::of(ui).method_taking(&["SmartString", "UIMessageType", "MessageAudioType"])
-    });
-    show.clone()?.call(ui, &mut [arg(&mut text), arg(&mut { GAMEPLAY }), arg(&mut { SILENT })])?;
+    taking!(ui, "SmartString", "UIMessageType", "MessageAudioType")?
+        .call(ui, &mut [arg(&mut text), arg(&mut { GAMEPLAY }), arg(&mut { SILENT })])?;
     Ok(())
 }
 

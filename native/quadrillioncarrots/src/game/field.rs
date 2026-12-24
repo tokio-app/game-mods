@@ -1,7 +1,7 @@
 //! The carrot fields, and where their ground is: the game outlines each with polygons (PolygonArea).
 
 use super::{its, Scene};
-use tokio_mod_core::runtime::{arg, array_items, field, list_items, method, unbox, Obj};
+use tokio_mod_core::runtime::{arg, array_items, field, list_items, method, unbox, Class, Obj};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 /// The field the player is in, or the nearest one they may enter.
@@ -11,11 +11,48 @@ fn here(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
 
 /// The same, among the fields that still have carrots.
 pub fn with_carrots(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
-    nearest(scene, feet, |one| {
-        let total: i32 = field!("QuadrillionCarrots", "Field", "<Total>k__BackingField")?.get(one);
-        let sold: i32 = field!("QuadrillionCarrots", "Field", "<Collected>k__BackingField")?.get(one);
-        Ok(sold < total)
-    })
+    nearest(scene, feet, |one| Ok(sold(one)? < total(one)?))
+}
+
+/// The same, among the fields whose carrots are partly sold: a finished one gave its reward, and stays so.
+pub fn with_sold(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+    nearest(scene, feet, |one| Ok((1..total(one)?).contains(&sold(one)?)))
+}
+
+fn total(field: Obj) -> Result<i32, String> {
+    Ok(field!("QuadrillionCarrots", "Field", "<Total>k__BackingField")?.get(field))
+}
+
+/// How many of a field's carrots are sold.
+fn sold(field: Obj) -> Result<i32, String> {
+    Ok(field!("QuadrillionCarrots", "Field", "_target")?.get(field))
+}
+
+/// Up to so many of a field's carrots aren't sold after all: how many. The number the game shows climbs
+/// to the count by itself, but never comes down with it.
+pub fn unsell(field: Obj, count: i32) -> Result<i32, String> {
+    let sold = sold(field)?;
+    let count = count.clamp(0, sold.max(0));
+    let left = sold - count;
+    field!("QuadrillionCarrots", "Field", "_target")?.set(field, left);
+    let shown = field!("QuadrillionCarrots", "Field", "<Collected>k__BackingField")?;
+    shown.set(field, shown.get::<i32>(field).min(left));
+    let climbing = field!("QuadrillionCarrots", "Field", "_collectedSmooth")?;
+    climbing.set(field, climbing.get::<f32>(field).min(left as f32));
+    Ok(count)
+}
+
+/// Has the screen show a field's count, as the game does after each sale.
+pub fn redraw(field: Obj) -> Result<(), String> {
+    let changed: Obj = field!("QuadrillionCarrots", "Field", "OnProgressChanged")?.get(field);
+    if !changed.is_null() {
+        Class::of(changed).method("Invoke", 1, &[])?.call(changed, &mut [field])?;
+    }
+    Ok(())
+}
+
+pub fn id(field: Obj) -> Result<i32, String> {
+    Ok(field!("QuadrillionCarrots", "Field", "Id")?.get(field))
 }
 
 fn nearest(scene: &Scene, feet: Vec3, fits: impl Fn(Obj) -> Result<bool, String>) -> Result<Option<Obj>, String> {
@@ -55,6 +92,23 @@ fn outlines(field: Obj) -> Result<Vec<Vec<Vec3>>, String> {
     let areas = list_items(field!("QuadrillionCarrots", "Field", "_spawnAreas")?.get(field))?;
     let outlines = areas.into_iter().map(outline).collect::<Result<Vec<_>, _>>()?;
     Ok(outlines.into_iter().filter(|points| points.len() > 2).collect())
+}
+
+/// The area of the player's field, or of the nearest open one, that they're in: any of them when they're in none.
+pub fn area(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+    let Some(here) = here(scene, feet)? else { return Ok(None) };
+    let areas = list_items(field!("QuadrillionCarrots", "Field", "_spawnAreas")?.get(here))?;
+    let mut any = None;
+    for area in areas {
+        let outline = outline(area)?;
+        if outline.len() > 2 {
+            any = Some(area);
+            if inside(&outline, feet.x, feet.z) {
+                break;
+            }
+        }
+    }
+    Ok(any)
 }
 
 /// Whether a place is in the field, whatever its height.

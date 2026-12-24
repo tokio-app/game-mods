@@ -2,6 +2,7 @@
 //! its turn). They run on game time, so a pause holds them, and go with the world they started in.
 
 use super::player::throw;
+use super::tools::Away;
 use super::view::View;
 use super::{unknown, Scene};
 use std::cell::RefCell;
@@ -87,6 +88,8 @@ pub const EFFECTS: &[Effect] = &[
     effect("dizzy", &[]),
     effect("blackout", &[]),
     effect("earthquake", &[]),
+    effect("bare_hands", &[]),
+    effect("tool_jam", &[]),
 ];
 
 /// The effects that are on.
@@ -134,6 +137,7 @@ struct Effects {
     last: f64,
     dt: f32,
     stats: [Option<Changed>; STATS.len()],
+    away: Away,
     view: View,
 }
 
@@ -143,12 +147,18 @@ impl Effects {
         self.spin <= 0.0
             && !self.timers.iter().any(Timer::on)
             && self.stats.iter().all(Option::is_none)
+            && self.away.idle()
             && self.view.idle()
     }
 }
 
 thread_local! {
     static STATE: RefCell<Effects> = RefCell::default();
+}
+
+/// Whether an effect is on.
+pub fn is_on(id: &str) -> bool {
+    STATE.with_borrow(|state| state.on.is(id))
 }
 
 /// Game time, with the effects of a world that's gone forgotten.
@@ -203,7 +213,8 @@ pub fn tick() -> Result<(), String> {
         state.blocked = blocked;
         // Each puts back what it changed, whatever becomes of the others
         let numbers = numbers(&scene, &state.on, &mut state.stats);
-        numbers.and(state.view.tick(&state.on, now, state.dt, blocked))
+        let tools = state.away.tick(&scene, &state.on, now);
+        numbers.and(tools).and(state.view.tick(&state.on, now, state.dt, blocked))
     })
 }
 

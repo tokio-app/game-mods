@@ -15,14 +15,30 @@ pub fn robbery(scene: &Scene, percent: i32) -> Done {
     change(scene, -f64::from(percent.min(100)))
 }
 
+/// Takes what so many carrots sell for out of the player's pocket, as far as it's there.
+pub fn refund(scene: &Scene, carrots: i32) -> Result<(), String> {
+    let price: f32 = its!(scene.world, "<CarrotSellPrice>k__BackingField")?.get(scene.world);
+    let (coins, now) = coins(scene)?;
+    put(coins, (now - f64::from(price) * f64::from(carrots)).max(0.0))
+}
+
 fn change(scene: &Scene, percent: f64) -> Done {
-    // The game's own setter: it keeps the number the way its anti-cheat wants it, and tells the screen
-    let coins: Obj = field!("QuadrillionCarrots", "Inventory", "Coins")?.get(scene.inventory()?);
-    let now: f64 = unbox(its!(coins, "get_Value", 0)?.call(coins, &mut [])?)?;
+    let (coins, now) = coins(scene)?;
     if now <= 0.0 {
         return Err(not_now("The player has no coins."));
     }
-    its!(coins, "set_Value", 1)?.call(coins, &mut [arg(&mut after(now, percent))])?;
+    Ok(put(coins, after(now, percent))?)
+}
+
+/// The player's coins, and how many they are.
+fn coins(scene: &Scene) -> Result<(Obj, f64), String> {
+    let coins: Obj = field!("QuadrillionCarrots", "Inventory", "Coins")?.get(scene.inventory()?);
+    Ok((coins, unbox(its!(coins, "get_Value", 0)?.call(coins, &mut [])?)?))
+}
+
+/// The game's own setter: it keeps the number the way its anti-cheat wants it, and tells the screen.
+fn put(coins: Obj, mut value: f64) -> Result<(), String> {
+    its!(coins, "set_Value", 1)?.call(coins, &mut [arg(&mut value)])?;
     Ok(())
 }
 

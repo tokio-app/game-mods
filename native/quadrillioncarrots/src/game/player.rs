@@ -22,7 +22,7 @@ pub fn throw(player: Obj, mut speed: Vec3, mut sideways: bool) -> Result<(), Str
 }
 
 /// A level direction, any.
-fn any_way() -> Vec3 {
+pub fn any_way() -> Vec3 {
     let turn = unity::range(0.0, TAU);
     Vec3::new(turn.cos(), 0.0, turn.sin())
 }
