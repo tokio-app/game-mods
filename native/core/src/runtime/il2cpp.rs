@@ -33,6 +33,7 @@ api! {
     string_length: fn(Obj) -> i32;
     field_get_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_set_value: fn(Obj, Ptr, *mut c_void) -> ();
+    field_get_offset: fn(Ptr) -> usize;
     field_static_get_value: fn(Ptr, *mut c_void) -> ();
     field_static_set_value: fn(Ptr, *mut c_void) -> ();
     // A handle is a pointer into the runtime's handle table: a u32 cut it in half
@@ -136,6 +137,10 @@ pub unsafe fn field_get(obj: Obj, field: Ptr, out: *mut c_void) {
 
 pub unsafe fn field_set(obj: Obj, field: Ptr, value: *mut c_void) {
     (api().field_set_value)(obj, field, value)
+}
+
+pub unsafe fn field_offset(field: Ptr) -> usize {
+    (api().field_get_offset)(field)
 }
 
 pub unsafe fn field_static_get(field: Ptr, out: *mut c_void) {

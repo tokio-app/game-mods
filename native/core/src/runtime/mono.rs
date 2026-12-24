@@ -38,6 +38,7 @@ api! {
     field_get_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_set_value: fn(Obj, Ptr, *mut c_void) -> ();
     field_get_parent: fn(Ptr) -> Ptr;
+    field_get_offset: fn(Ptr) -> u32;
     field_static_get_value: fn(Ptr, Ptr, *mut c_void) -> ();
     field_static_set_value: fn(Ptr, Ptr, *mut c_void) -> ();
     gchandle_new_v2: fn(Obj, i32) -> usize;
@@ -183,6 +184,10 @@ pub unsafe fn field_get(obj: Obj, field: Ptr, out: *mut c_void) {
 
 pub unsafe fn field_set(obj: Obj, field: Ptr, value: *mut c_void) {
     (api().field_set_value)(obj, field, value)
+}
+
+pub unsafe fn field_offset(field: Ptr) -> usize {
+    (api().field_get_offset)(field) as usize
 }
 
 // Static fields live in the class's vtable for the domain; constants are read from the metadata

@@ -213,6 +213,12 @@ impl Field {
         unsafe { rt!(field_set(obj, self.0, by_reference(&mut value))) }
     }
 
+    /// Where `inner`, a field of the struct this field holds, is in `obj`. Good within the frame.
+    pub fn inside<T>(self, obj: Obj, inner: Field) -> *mut T {
+        let (outer, inner) = unsafe { (rt!(field_offset(self.0)), rt!(field_offset(inner.0))) };
+        (obj as *mut u8).wrapping_add(inside(outer, inner)) as *mut T
+    }
+
     /// Points a static field of a reference type at an object.
     pub fn set_static(self, value: Obj) {
         unsafe { rt!(field_static_set(self.0, value)) }
@@ -226,6 +232,13 @@ impl Field {
             value.assume_init()
         }
     }
+}
+
+// Both runtimes count a struct's fields from the header it has when boxed, which it hasn't inside an object
+const HEADER: usize = 16;
+
+fn inside(outer: usize, inner: usize) -> usize {
+    outer + inner - HEADER
 }
 
 // How both runtimes take a field's new value: an object as it is, anything else by its address. An
@@ -361,5 +374,12 @@ mod tests {
         assert_eq!(by_reference(&mut number), address);
         let mut object: Obj = address;
         assert_eq!(by_reference(&mut object), address);
+    }
+
+    #[test]
+    fn a_structs_own_field_is_found_without_its_boxed_header() {
+        // The struct at 0x40 of the object: its first field is right there, its third 8 bytes on
+        assert_eq!(inside(0x40, HEADER), 0x40);
+        assert_eq!(inside(0x40, HEADER + 8), 0x48);
     }
 }

@@ -184,9 +184,11 @@ pub fn time() -> Result<f32, String> {
     unbox(method!("UnityEngine", "Time", "get_time", 0)?.call(null_mut(), &mut [])?)
 }
 
-// Physics.DefaultRaycastLayers and QueryTriggerInteraction.UseGlobal, what the shorter overloads pass
-const DEFAULT_LAYERS: i32 = -5;
+/// Physics.DefaultRaycastLayers, what the shorter overloads pass.
+pub const DEFAULT_LAYERS: i32 = -5;
+// QueryTriggerInteraction: UseGlobal, which the shorter overloads pass too, and Ignore
 const USE_GLOBAL: i32 = 0;
+pub const IGNORE_TRIGGERS: i32 = 1;
 
 // RaycastHit's point is its first field; the rest of its 44 bytes isn't read
 #[repr(C)]
@@ -216,9 +218,18 @@ pub fn linecast(mut a: Vec3, mut b: Vec3) -> Result<Option<Vec3>, String> {
 }
 
 /// Where a ray hits something within `max` metres.
-pub fn raycast(mut origin: Vec3, mut direction: Vec3, mut max: f32) -> Result<Option<Vec3>, String> {
+pub fn raycast(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
+    cast(origin, direction, max, USE_GLOBAL)
+}
+
+/// Where a ray hits something solid within `max` metres: it goes through trigger zones.
+pub fn raycast_solid(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
+    cast(origin, direction, max, IGNORE_TRIGGERS)
+}
+
+fn cast(mut origin: Vec3, mut direction: Vec3, mut max: f32, mut triggers: i32) -> Result<Option<Vec3>, String> {
     let mut hit = Hit { point: Vec3::default(), rest: [0; 13] };
-    let (mut layers, mut triggers) = (DEFAULT_LAYERS, USE_GLOBAL);
+    let mut layers = DEFAULT_LAYERS;
     let m = method!(
         "UnityEngine",
         "Physics",

@@ -31,6 +31,7 @@ paths:
 - `runtime::` is one API over both backends; game code and `unity.rs` don't know which runs. A function a backend lacks is added to both, behind the same signature.
 - Lookups (`class!`, `method!`, `field!`) run once and keep their result, a missing one too: an action whose game call is gone answers `failed` with the name, and the rest keep working. So a lookup must never run before the game's assemblies are loaded, or its failure is kept for good.
 - `Field::set` takes a value, or an `Obj` for a field of a reference type: both runtimes want that one itself, not its address (`by_reference`). An address there crashed PEAK as soon as the game read the field.
+- `Field::inside` finds a field of a struct held in an object. Both runtimes count a struct's fields from the 16-byte header it has when boxed, which it hasn't there. Never read a game's whole struct into one of ours: the runtime copies all of it, over our stack if a game update made it bigger.
 - `connection::connected()` says whether Tokio is there now: a mod changes the game's own rules for a stream only then (PEAK's last minute).
 - `Method::call` takes, per argument, the object for a reference type, a pointer to the value for a value type, and a pointer to the storage for `out` and `ref`. A value type comes back boxed. The game's exception comes back as its text (`failed`).
 - Mono: `mono_string_new`, `mono_type_get_object` and `mono_object_new` take the domain; field lookups walk the parent classes by hand; "generic" is read from the method's full name.
