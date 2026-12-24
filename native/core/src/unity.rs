@@ -112,9 +112,13 @@ pub fn find_all(class: Class) -> Result<Obj, String> {
     method!("UnityEngine", "Resources", "FindObjectsOfTypeAll", 1)?.call(null_mut(), &mut [class.type_object()])
 }
 
-/// Has Unity call `tick` on the main thread once a frame from now on, before it renders
-/// (Application.onBeforeRender), menus and loading screens included. Mono only: the delegate wraps
-/// the native function (Marshal.GetDelegateForFunctionPointer).
+/// Has Unity call `tick` on the main thread once a frame from now on, before it renders, menus and
+/// loading screens included. Mono only: the delegate wraps the native function
+/// (Marshal.GetDelegateForFunctionPointer).
+///
+/// It registers with BeforeRenderHelper, all that Application.onBeforeRender does. BepInEx 5 starts
+/// its plugins in Application's static constructor, so using Application here, before Unity is
+/// ready, would start them too early.
 pub fn call_each_frame(tick: unsafe extern "system" fn()) -> Result<(), String> {
     let action = find_class("UnityEngine.Events", "UnityAction")?;
     let mut function = tick as usize;
@@ -127,7 +131,7 @@ pub fn call_each_frame(tick: unsafe extern "system" fn()) -> Result<(), String> 
         "System.Type"
     )?
     .call(null_mut(), &mut [arg(&mut function), action.type_object()])?;
-    method!("UnityEngine", "Application", "add_onBeforeRender", 1)?.call(null_mut(), &mut [delegate])?;
+    method!("UnityEngine", "BeforeRenderHelper", "RegisterCallback", 1)?.call(null_mut(), &mut [delegate])?;
     // The event holds it too; the handle, never freed, makes sure the collector never takes it
     Pin::new(delegate);
     Ok(())

@@ -2,6 +2,10 @@
 //! name with GetProcAddress, so its import of GetProcAddress is pointed at ours, which hands Unity
 //! a wrapper for the runtime's init function. The wrapper calls the real one and then sets up.
 //!
+//! BepInEx's loader (winhttp.dll in the game's folder) takes the same import, and finds it by the
+//! function's own address: with ours already there it finds nothing, and none of the player's
+//! plugins load. So ours goes in later, on top of BepInEx's, and calls it (`load_library_hook`).
+//!
 //! - IL2CPP: `il2cpp_init` loads the game's assemblies too, so its wrapper sets up right after it,
 //!   on the main thread.
 //! - Mono: `mono_jit_init_version` only starts the runtime; Unity loads its assemblies and calls
@@ -11,10 +15,9 @@
 
 use crate::log;
 use crate::runtime::{self, Backend};
-use crate::GetProcAddress;
 use std::ffi::{c_char, c_void, CStr};
 use std::panic::catch_unwind;
-use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 
 extern "system" {
     fn GetModuleHandleW(name: *const u16) -> *mut c_void;
@@ -24,11 +27,39 @@ extern "system" {
 
 /// From DllMain: UnityPlayer.dll's imports are bound by then, and its own DllMain hasn't run.
 pub(crate) unsafe fn hook_unity() {
-    hook_import("UnityPlayer.dll", "kernel32.dll", "GetProcAddress", get_proc_address_hook as *const () as usize);
+    let hooks = [
+        ("LoadLibraryA", load_library_hook::<0> as *const () as usize),
+        ("LoadLibraryW", load_library_hook::<1> as *const () as usize),
+        ("LoadLibraryExA", load_library_hook::<2> as *const () as usize),
+        ("LoadLibraryExW", load_library_hook::<3> as *const () as usize),
+    ];
+    for ((function, to), next) in hooks.into_iter().zip(&NEXT_LOAD_LIBRARY) {
+        hook_import("UnityPlayer.dll", "kernel32.dll", function, to, next);
+    }
 }
 
-/// Points one entry of a module's import table at another function.
-unsafe fn hook_import(module: &str, dll: &str, function: &str, to: usize) -> bool {
+// What each import pointed at before ours: Windows' own function, or another hook
+static NEXT_LOAD_LIBRARY: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+static NEXT_GET_PROC_ADDRESS: AtomicUsize = AtomicUsize::new(0);
+
+// UnityPlayer's own code starts after the DllMain of every DLL it imports, BepInEx's too, and has to
+// load the runtime before it looks up its functions: its first LoadLibrary is when the import of
+// GetProcAddress is free to take. The two plain ones take one argument, and on x64 the others are
+// then registers they don't read.
+unsafe extern "system" fn load_library_hook<const I: usize>(name: usize, file: usize, flags: usize) -> usize {
+    static HOOKED: AtomicBool = AtomicBool::new(false);
+    if !HOOKED.swap(true, Ordering::SeqCst) {
+        let to = get_proc_address_hook as *const () as usize;
+        hook_import("UnityPlayer.dll", "kernel32.dll", "GetProcAddress", to, &NEXT_GET_PROC_ADDRESS);
+    }
+    let next: unsafe extern "system" fn(usize, usize, usize) -> usize =
+        std::mem::transmute(NEXT_LOAD_LIBRARY[I].load(Ordering::SeqCst));
+    next(name, file, flags)
+}
+
+/// Points one entry of a module's import table at another function, with what it pointed at kept in
+/// `next` for that function to call.
+unsafe fn hook_import(module: &str, dll: &str, function: &str, to: usize, next: &AtomicUsize) -> bool {
     let base = GetModuleHandleW(crate::wide(module).as_ptr()) as *const u8;
     if base.is_null() {
         return false;
@@ -51,6 +82,7 @@ unsafe fn hook_import(module: &str, dll: &str, function: &str, to: usize) -> boo
                     if imported.to_bytes() == function.as_bytes() {
                         let slot = slots.add(i);
                         let mut old = 0u32;
+                        next.store(slot.read(), Ordering::SeqCst);
                         VirtualProtect(slot as *mut c_void, 8, 0x04, &mut old);
                         slot.write(to);
                         VirtualProtect(slot as *mut c_void, 8, old, &mut old);
@@ -73,7 +105,9 @@ static REAL_MONO_INVOKE: AtomicUsize = AtomicUsize::new(0);
 
 // Unity asks the runtime's DLL for these by name, and gets our wrappers
 unsafe extern "system" fn get_proc_address_hook(module: *mut c_void, name: *const c_char) -> *mut c_void {
-    let found = GetProcAddress(module, name);
+    let next: unsafe extern "system" fn(*mut c_void, *const c_char) -> *mut c_void =
+        std::mem::transmute(NEXT_GET_PROC_ADDRESS.load(Ordering::SeqCst));
+    let found = next(module, name);
     if name as usize <= 0xffff || found.is_null() {
         return found;
     }
@@ -164,6 +198,36 @@ fn try_mono_setup() -> u8 {
         Err(_) => {
             log!("Setup panicked: the mod is off.");
             DONE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // An import nothing else in the tests uses
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetDoubleClickTime() -> u32;
+    }
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "system" fn one_more() -> u32 {
+        let next: unsafe extern "system" fn() -> u32 = std::mem::transmute(NEXT.load(Ordering::SeqCst));
+        next() + 1
+    }
+
+    #[test]
+    fn a_hooked_import_can_call_what_it_replaced() {
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.file_name().unwrap().to_str().unwrap();
+        unsafe {
+            let before = GetDoubleClickTime();
+            assert!(hook_import(exe, "user32.dll", "GetDoubleClickTime", one_more as *const () as usize, &NEXT));
+            assert_eq!(GetDoubleClickTime(), before + 1);
+            assert!(!hook_import(exe, "user32.dll", "NoSuchImport", 1, &AtomicUsize::new(0)));
         }
     }
 }
