@@ -159,7 +159,7 @@ The mods are MIT. Treat license compliance as part of every change.
 
 ## Website
 
-Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) documents each game's install and actions on its Games page, in English and Spanish, and links each mod's newest file (`getModDownload`). Update it when a game's install, actions or settings change, or a game is added. The `sync-docs` skill says where.
+Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) documents each game's install and actions on a page of its own under Games, in English and Spanish, and links each mod's newest file (`getModDownload`). Update it when a game's install, actions or settings change, or a game is added. The `sync-docs` skill says where.
 
 ## Other repos
 
@@ -177,5 +177,5 @@ Each has its own `AGENTS.md`, and the `sync-docs` skill says what a change needs
 - Text a mod shows the player is short and plain: "Connected to Tokio." No prefixes like `[Tokio]`, no colors beyond the game's own for errors.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`), subject under 100 characters, body wrapped at 72 columns. Never add Co-Authored-By or "Generated with" lines.
 - Don't push or publish; the user does. Hand them the commands.
-- Keep `PROTOCOL.md`, `minecraft/PROTOCOL.md`, each game's README and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
+- Keep `PROTOCOL.md`, `minecraft/PROTOCOL.md`, each game's README and Tokio's docs (`../tokio-web`, the game's page) in step with the code.
 - Only the user starts the games: ask them before a check in the game, and to close a game before its DLL is replaced (Windows keeps it in use while the game runs).
