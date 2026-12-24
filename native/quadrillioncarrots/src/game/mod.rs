@@ -6,6 +6,7 @@
 //! update. It leaves fields, properties, Unity's messages and the movement library (ECM2) alone, so
 //! those are what the mod goes by. A renamed method is found by what it takes, only when it's the one.
 
+mod field;
 mod money;
 mod player;
 mod timed;
@@ -108,7 +109,8 @@ pub fn late_tick() {
 
 /// The world being played. Its pointers are good for this frame only.
 pub struct Scene {
-    world: Obj,
+    /// The game's own world object, whose class has another name in each update.
+    pub world: Obj,
     /// The player's PlayerCharacter.
     pub player: Obj,
 }

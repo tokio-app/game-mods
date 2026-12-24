@@ -6,7 +6,7 @@ use super::view::View;
 use super::{unknown, Scene};
 use std::cell::RefCell;
 use tokio_mod_core::protocol::Done;
-use tokio_mod_core::runtime::{arg, field, method, unbox, unbox_bool, Field, Method, Obj};
+use tokio_mod_core::runtime::{arg, field, method, unbox, unbox_bool, Field, Obj};
 use tokio_mod_core::timer::Timer;
 use tokio_mod_core::unity::{self, Vec3, UP};
 
@@ -29,57 +29,34 @@ use Stat::*;
 
 const STATS: [Stat; 9] = [Walk, Crouch, Sprint, Jump, Gravity, Grip, Brakes, Friction, Look];
 
-/// A property of the movement library's Character: its getter, and its setter.
-macro_rules! property {
-    ($get:literal, $set:literal) => {
-        (method!("ECM2", "Character", $get, 0)?, method!("ECM2", "Character", $set, 1)?)
-    };
-}
-
 impl Stat {
-    /// The player's own field for it, or none: the movement library's, behind a property.
-    fn field(self) -> Option<Result<Field, String>> {
+    /// The field it's kept in. Never the movement library's own getters: gravity's hands back the number
+    /// times a scale the game raises while the player falls, so what's read wouldn't be what was written.
+    fn field(self) -> Result<Field, String> {
         match self {
-            Sprint => Some(field!("QuadrillionCarrots", "PlayerCharacter", "SprintSpeed")),
-            Jump => Some(field!("QuadrillionCarrots", "PlayerCharacter", "JumpHeight")),
-            Look => Some(field!("QuadrillionCarrots", "PlayerCharacter", "LookSensitivity")),
-            _ => None,
+            Walk => field!("ECM2", "Character", "_maxWalkSpeed"),
+            Crouch => field!("ECM2", "Character", "_maxWalkSpeedCrouched"),
+            Sprint => field!("QuadrillionCarrots", "PlayerCharacter", "SprintSpeed"),
+            Jump => field!("QuadrillionCarrots", "PlayerCharacter", "JumpHeight"),
+            Gravity => field!("ECM2", "Character", "_gravity"),
+            Grip => field!("ECM2", "Character", "_maxAcceleration"),
+            Brakes => field!("ECM2", "Character", "_brakingDecelerationWalking"),
+            Friction => field!("ECM2", "Character", "_groundFriction"),
+            Look => field!("QuadrillionCarrots", "PlayerCharacter", "LookSensitivity"),
         }
-    }
-
-    fn property(self) -> Result<(Method, Method), String> {
-        Ok(match self {
-            Walk => property!("get_maxWalkSpeed", "set_maxWalkSpeed"),
-            Crouch => property!("get_maxWalkSpeedCrouched", "set_maxWalkSpeedCrouched"),
-            Grip => property!("get_maxAcceleration", "set_maxAcceleration"),
-            Brakes => property!("get_brakingDecelerationWalking", "set_brakingDecelerationWalking"),
-            Friction => property!("get_groundFriction", "set_groundFriction"),
-            Gravity => property!("GetGravityVector", "SetGravityVector"),
-            Sprint | Jump | Look => return Err(format!("{self:?} is a field")),
-        })
     }
 
     fn get(self, player: Obj) -> Result<f32, String> {
-        if let Some(field) = self.field() {
-            return Ok(field?.get(player));
-        }
-        let now = self.property()?.0.call(player, &mut [])?;
-        if self == Gravity {
-            return Ok(unbox::<Vec3>(now)?.y);
-        }
-        unbox(now)
+        let field = self.field()?;
+        Ok(if self == Gravity { field.get::<Vec3>(player).y } else { field.get(player) })
     }
 
-    fn set(self, player: Obj, mut value: f32) -> Result<(), String> {
-        if let Some(field) = self.field() {
-            field?.set(player, value);
-            return Ok(());
-        }
-        let set = self.property()?.1;
+    fn set(self, player: Obj, value: f32) -> Result<(), String> {
+        let field = self.field()?;
         if self == Gravity {
-            set.call(player, &mut [arg(&mut UP.scale(value))])?;
+            field.set(player, UP.scale(value));
         } else {
-            set.call(player, &mut [arg(&mut value)])?;
+            field.set(player, value);
         }
         Ok(())
     }
@@ -101,7 +78,8 @@ pub const EFFECTS: &[Effect] = &[
     effect("reverse_look", &[(Look, -1.0)]),
     effect("freeze", &[]),
     effect("high_jump", &[(Jump, 5.0)]),
-    effect("low_gravity", &[(Gravity, 0.2)]),
+    // The game lowers a jump to match the gravity, so the jump goes up with it: high and slow
+    effect("low_gravity", &[(Gravity, 0.2), (Jump, 3.0)]),
     effect("slippery", &[(Grip, 0.12), (Brakes, 0.03), (Friction, 0.03)]),
     effect("jumping", &[]),
     effect("upside_down", &[]),
@@ -242,12 +220,11 @@ fn numbers(scene: &Scene, on: &On, changed: &mut [Option<Changed>; STATS.len()])
         }
         let now = stat.get(scene.player)?;
         let own = own(now, *changed);
-        let new = factor.map(|factor| Changed { own, ours: own * factor });
-        let value = new.map_or(own, |c| c.ours);
-        *changed = new;
+        let value = own * factor.unwrap_or(1.0);
         if value != now {
             stat.set(scene.player, value)?;
         }
+        *changed = factor.map(|_| Changed { own, ours: value });
     }
     Ok(())
 }

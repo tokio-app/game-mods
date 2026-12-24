@@ -1,6 +1,6 @@
 //! What happens to the player at once: thrown, bonked, sent somewhere else.
 
-use super::Scene;
+use super::{field, Scene};
 use std::f32::consts::TAU;
 use tokio_mod_core::protocol::{not_now, Done};
 use tokio_mod_core::runtime::{arg, array_get, array_len, class, method, unbox, Obj};
@@ -54,21 +54,11 @@ fn send(player: Obj, mut to: Vec3) -> Result<(), String> {
     Ok(())
 }
 
-const TELEPORT: (f32, f32) = (12.0, 45.0);
-// How far above and below the player's feet the ground may be
-const SEARCH: (f32, f32) = (12.0, 24.0);
-const TRIES: u32 = 24;
-
-/// Somewhere else on the ground nearby.
+/// Somewhere else in the field they're in, or in the nearest one they may enter.
 pub fn teleport(scene: &Scene) -> Done {
     let feet = feet(scene.player)?;
-    for _ in 0..TRIES {
-        let over = feet.add(any_way().scale(unity::range(TELEPORT.0, TELEPORT.1))).add(UP.scale(SEARCH.0));
-        if let Some(ground) = unity::raycast_solid(over, UP.scale(-1.0), SEARCH.1)? {
-            return Ok(send(scene.player, ground.add(UP.scale(0.2)))?);
-        }
-    }
-    Err(not_now("There's no ground to go to around here."))
+    let to = field::spot(scene, feet)?.ok_or_else(|| not_now("There's nowhere to go in this field."))?;
+    Ok(send(scene.player, to.add(UP.scale(0.2)))?)
 }
 
 /// Back to where the player started from.

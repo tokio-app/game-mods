@@ -25,17 +25,17 @@ pub struct View {
     fog: Option<Fog>,
 }
 
-/// The fog that thickens from `start` to `end` metres away (RenderSettings, with FogMode.Linear).
+/// The world's fog (RenderSettings). This game's build of Unity kept only its color and its density: it
+/// has no mode, start or end to set.
 #[derive(Clone, Copy)]
 struct Fog {
     on: bool,
-    mode: i32,
     color: [f32; 4],
-    start: f32,
-    end: f32,
+    density: f32,
 }
 
-const DARK: Fog = Fog { on: true, mode: 1, color: [0.0, 0.0, 0.0, 1.0], start: 0.5, end: 6.0 };
+// So thick that nothing shows a few metres away
+const DARK: Fog = Fog { on: true, color: [0.0, 0.0, 0.0, 1.0], density: 0.45 };
 
 impl Fog {
     fn now() -> Result<Fog, String> {
@@ -44,20 +44,16 @@ impl Fog {
         }
         Ok(Fog {
             on: get::<u8>(method!("UnityEngine", "RenderSettings", "get_fog", 0))? != 0,
-            mode: get(method!("UnityEngine", "RenderSettings", "get_fogMode", 0))?,
             color: get(method!("UnityEngine", "RenderSettings", "get_fogColor", 0))?,
-            start: get(method!("UnityEngine", "RenderSettings", "get_fogStartDistance", 0))?,
-            end: get(method!("UnityEngine", "RenderSettings", "get_fogEndDistance", 0))?,
+            density: get(method!("UnityEngine", "RenderSettings", "get_fogDensity", 0))?,
         })
     }
 
     fn set(mut self) -> Result<(), String> {
         for (set, value) in [
             (method!("UnityEngine", "RenderSettings", "set_fog", 1), arg(&mut self.on)),
-            (method!("UnityEngine", "RenderSettings", "set_fogMode", 1), arg(&mut self.mode)),
             (method!("UnityEngine", "RenderSettings", "set_fogColor", 1), arg(&mut self.color)),
-            (method!("UnityEngine", "RenderSettings", "set_fogStartDistance", 1), arg(&mut self.start)),
-            (method!("UnityEngine", "RenderSettings", "set_fogEndDistance", 1), arg(&mut self.end)),
+            (method!("UnityEngine", "RenderSettings", "set_fogDensity", 1), arg(&mut self.density)),
         ] {
             set?.call(null_mut(), &mut [value])?;
         }
