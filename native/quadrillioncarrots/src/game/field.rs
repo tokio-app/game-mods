@@ -6,14 +6,27 @@ use tokio_mod_core::unity::{self, Vec3, UP};
 
 /// The field the player is in, or the nearest one they may enter.
 fn here(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+    nearest(scene, feet, |_| Ok(true))
+}
+
+/// The same, among the fields that still have carrots.
+pub fn with_carrots(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+    nearest(scene, feet, |one| {
+        let total: i32 = field!("QuadrillionCarrots", "Field", "<Total>k__BackingField")?.get(one);
+        let sold: i32 = field!("QuadrillionCarrots", "Field", "<Collected>k__BackingField")?.get(one);
+        Ok(sold < total)
+    })
+}
+
+fn nearest(scene: &Scene, feet: Vec3, fits: impl Fn(Obj) -> Result<bool, String>) -> Result<Option<Obj>, String> {
     let active: Obj = its!(scene.world, "<ActiveField>k__BackingField")?.get(scene.world);
-    if unity::alive(active) {
+    if unity::alive(active) && fits(active)? {
         return Ok(Some(active));
     }
     let mut nearest: Option<(f32, Obj)> = None;
     for one in list_items(its!(scene.world, "<Fields>k__BackingField")?.get(scene.world))? {
         let unlocked = field!("QuadrillionCarrots", "Field", "<IsUnlocked>k__BackingField")?;
-        if !unity::alive(one) || unlocked.get::<u8>(one) == 0 {
+        if !unity::alive(one) || unlocked.get::<u8>(one) == 0 || !fits(one)? {
             continue;
         }
         let far = unity::position(unity::transform(one)?)?.sub(feet).sqr_len();
@@ -34,10 +47,25 @@ const SLOPE: f32 = 5.0;
 
 /// A spot on the ground of the player's field, away from their feet.
 pub fn spot(scene: &Scene, feet: Vec3) -> Result<Option<Vec3>, String> {
-    let Some(here) = here(scene, feet)? else { return Ok(None) };
-    let areas = list_items(field!("QuadrillionCarrots", "Field", "_spawnAreas")?.get(here))?;
+    here(scene, feet)?.map_or(Ok(None), |here| spot_in(here, feet))
+}
+
+/// The outlines of the areas a field's carrots grow in.
+fn outlines(field: Obj) -> Result<Vec<Vec<Vec3>>, String> {
+    let areas = list_items(field!("QuadrillionCarrots", "Field", "_spawnAreas")?.get(field))?;
     let outlines = areas.into_iter().map(outline).collect::<Result<Vec<_>, _>>()?;
-    let outlines: Vec<&Vec<Vec3>> = outlines.iter().filter(|points| points.len() > 2).collect();
+    Ok(outlines.into_iter().filter(|points| points.len() > 2).collect())
+}
+
+/// Whether a place is in the field, whatever its height.
+pub fn contains(field: Obj, place: Vec3) -> Result<bool, String> {
+    Ok(outlines(field)?.iter().any(|outline| inside(outline, place.x, place.z)))
+}
+
+/// A spot on the ground of a field, away from a place.
+pub fn spot_in(field: Obj, feet: Vec3) -> Result<Option<Vec3>, String> {
+    let outlines = outlines(field)?;
+    let outlines: Vec<&Vec<Vec3>> = outlines.iter().collect();
     if outlines.is_empty() {
         return Ok(None);
     }
@@ -78,14 +106,18 @@ fn within(outline: &[Vec3], x: f32, z: f32) -> Option<Vec3> {
     };
     let ((x0, x1), (z0, z1)) = (box_of(|p| p.x), box_of(|p| p.z));
     let (x, z) = (x0 + (x1 - x0) * x, z0 + (z1 - z0) * z);
-    // Inside when a line to one side crosses the outline an odd number of times
+    let height = outline.iter().map(|p| p.y).sum::<f32>() / outline.len() as f32;
+    inside(outline, x, z).then(|| Vec3::new(x, height, z))
+}
+
+/// Inside when a line to one side crosses the outline an odd number of times.
+fn inside(outline: &[Vec3], x: f32, z: f32) -> bool {
     let next = outline.iter().cycle().skip(1);
     let crossed = outline
         .iter()
         .zip(next)
         .filter(|(a, b)| (a.z > z) != (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x);
-    let height = outline.iter().map(|p| p.y).sum::<f32>() / outline.len() as f32;
-    (crossed.count() % 2 == 1).then(|| Vec3::new(x, height, z))
+    crossed.count() % 2 == 1
 }
 
 #[cfg(test)]

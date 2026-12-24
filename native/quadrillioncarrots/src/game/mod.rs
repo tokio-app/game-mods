@@ -6,6 +6,7 @@
 //! update. It leaves fields, properties, Unity's messages and the movement library (ECM2) alone, so
 //! those are what the mod goes by. A renamed method is found by what it takes, only when it's the one.
 
+mod carrots;
 mod field;
 mod money;
 mod player;
@@ -34,6 +35,9 @@ pub(crate) use its;
 
 /// Each action id, and whether it takes an amount. The timed effects follow (`catalog`).
 const ACTIONS: &[(&str, bool)] = &[
+    ("carrots", true),
+    ("fill_bag", false),
+    ("burst_bag", false),
     ("cash", true),
     ("robbery", true),
     ("launch", false),
@@ -66,6 +70,9 @@ pub fn run(request: &Request, _: Obj) -> Reply {
 fn dispatch(scene: &Scene, request: &Request) -> Done {
     let (id, amount) = (request.action.as_str(), request.amount);
     match id {
+        "carrots" => carrots::to_sell(scene, amount),
+        "fill_bag" => carrots::fill_bag(scene),
+        "burst_bag" => carrots::burst_bag(scene),
         "cash" => money::cash(scene, amount),
         "robbery" => money::robbery(scene, amount),
         "launch" => player::launch(scene),
@@ -85,9 +92,13 @@ fn unknown(id: &str) -> Reply {
 /// What's spread over frames, after the frame's requests ran.
 pub fn tick(_: Obj) {
     static TIMED: Once = Once::new();
+    static CARROTS: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
+    }
+    if let Err(e) = carrots::tick() {
+        CARROTS.log(&format!("Carrots: {e}"));
     }
 }
 
