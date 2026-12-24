@@ -33,3 +33,10 @@ version = "0.1.1"
 dependencies = [
  "tokio-mod-core",
 ]
+
+[[package]]
+name = "tokio-shredabillion"
+version = "0.1.0"
+dependencies = [
+ "tokio-mod-core",
+]

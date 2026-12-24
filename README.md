@@ -9,24 +9,25 @@ Mods that connect games to [Tokio](https://tokio.ialfaro.com), so your LIVE's gi
 | [Ball Picker](https://store.steampowered.com/app/5035380/)       | `tokio-ballpicker-<version>.zip`      | [native/ballpicker](native/ballpicker/README.md)           |
 | [PEAK](https://store.steampowered.com/app/3527290/)              | `tokio-peak-<version>.zip`            | [native/peak](native/peak/README.md)                       |
 | [One Million Coins](https://store.steampowered.com/app/5258340/) | `tokio-onemillioncoins-<version>.zip` | [native/onemillioncoins](native/onemillioncoins/README.md) |
+| [SHRED A BILLION](https://store.steampowered.com/app/5472080/)   | `tokio-shredabillion-<version>.zip`   | [native/shredabillion](native/shredabillion/README.md)     |
 
-Each game's mod has its own releases, tagged `<game>-v<version>`: [Minecraft's](https://github.com/tokio-app/game-mods/releases?q=minecraft&expanded=true), [Playrooms'](https://github.com/tokio-app/game-mods/releases?q=playrooms&expanded=true), [Ball Picker's](https://github.com/tokio-app/game-mods/releases?q=ballpicker&expanded=true), [PEAK's](https://github.com/tokio-app/game-mods/releases?q=peak&expanded=true), [One Million Coins'](https://github.com/tokio-app/game-mods/releases?q=onemillioncoins&expanded=true). Minecraft's install and its commands are in [its README](minecraft/README.md); the rest of this page is about the Unity games.
+Each game's mod has its own releases, tagged `<game>-v<version>`: [Minecraft's](https://github.com/tokio-app/game-mods/releases?q=minecraft&expanded=true), [Playrooms'](https://github.com/tokio-app/game-mods/releases?q=playrooms&expanded=true), [Ball Picker's](https://github.com/tokio-app/game-mods/releases?q=ballpicker&expanded=true), [PEAK's](https://github.com/tokio-app/game-mods/releases?q=peak&expanded=true), [One Million Coins'](https://github.com/tokio-app/game-mods/releases?q=onemillioncoins&expanded=true), [Shred a Billion's](https://github.com/tokio-app/game-mods/releases?q=shredabillion&expanded=true). Minecraft's install and its commands are in [its README](minecraft/README.md); the rest of this page is about the Unity games.
 
 ## Install
 
 Windows only, like the games.
 
 1. Download the game's zip from its releases, and unzip `version.dll` from it.
-2. Put `version.dll` in the game's folder, next to its exe (`Playrooms.exe`, `BallPicker.exe`, `PEAK.exe` or `One Million Coins.exe`). In Steam: right-click the game, **Manage → Browse local files**.
+2. Put `version.dll` in the game's folder, next to its exe (`Playrooms.exe`, `BallPicker.exe`, `PEAK.exe`, `One Million Coins.exe` or `ShredABillion.exe`). In Steam: right-click the game, **Manage → Browse local files**.
 
 That's all: there's nothing else to install. To uninstall, delete `version.dll`. Close the game before you replace or delete it: Windows keeps it in use while the game runs.
 
 ## Connect
 
 1. In Tokio, open **Games** and turn the game on.
-2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. Actions run during a shift in Playrooms, in the yard in Ball Picker, on the island in PEAK, and in the vault in One Million Coins; at the main menu they don't.
+2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. Actions run during a shift in Playrooms, in the yard in Ball Picker, on the island in PEAK, and in the vault in One Million Coins and Shred a Billion; at the main menu they don't.
 
-The mod writes what it does to `TokioPlayrooms.log`, `TokioBallPicker.log`, `TokioPeak.log` or `TokioOneMillionCoins.log`, next to the game's exe.
+The mod writes what it does to `TokioPlayrooms.log`, `TokioBallPicker.log`, `TokioPeak.log`, `TokioOneMillionCoins.log` or `TokioShredABillion.log`, next to the game's exe.
 
 ### Tokio on another PC
 
