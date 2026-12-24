@@ -11,6 +11,7 @@
 // API: marking every call unsafe would only spread `unsafe` over the game code
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::any::TypeId;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 
@@ -207,8 +208,9 @@ impl Field {
         }
     }
 
-    pub fn set<T: Copy>(self, obj: Obj, mut value: T) {
-        unsafe { rt!(field_set(obj, self.0, &mut value as *mut T as *mut c_void)) }
+    /// Sets it on `obj`: a value, or an `Obj` for a field of a reference type.
+    pub fn set<T: Copy + 'static>(self, obj: Obj, mut value: T) {
+        unsafe { rt!(field_set(obj, self.0, by_reference(&mut value))) }
     }
 
     /// A static field's value, a constant's too.
@@ -218,6 +220,17 @@ impl Field {
             rt!(field_static_get(self.0, value.as_mut_ptr() as *mut c_void));
             value.assume_init()
         }
+    }
+}
+
+// How both runtimes take a field's new value: an object as it is, anything else by its address. An
+// object's address would leave the field pointing at our stack, and crash the game when it reads it.
+fn by_reference<T: Copy + 'static>(value: &mut T) -> *mut c_void {
+    let address = value as *mut T as *mut c_void;
+    if TypeId::of::<T>() == TypeId::of::<Obj>() {
+        unsafe { *(address as *const Obj) }
+    } else {
+        address
     }
 }
 
@@ -320,3 +333,17 @@ macro_rules! field {
 }
 
 pub use crate::{class, field, method};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_takes_an_object_itself_and_a_value_by_its_address() {
+        let mut number = 1.5f32;
+        let address = &mut number as *mut f32 as *mut c_void;
+        assert_eq!(by_reference(&mut number), address);
+        let mut object: Obj = address;
+        assert_eq!(by_reference(&mut object), address);
+    }
+}
