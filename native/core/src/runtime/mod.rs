@@ -11,6 +11,7 @@
 // API: marking every call unsafe would only spread `unsafe` over the game code
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
+use std::any::TypeId;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 
@@ -207,8 +208,20 @@ impl Field {
         }
     }
 
-    pub fn set<T: Copy>(self, obj: Obj, mut value: T) {
-        unsafe { rt!(field_set(obj, self.0, &mut value as *mut T as *mut c_void)) }
+    /// Sets it on `obj`: a value, or an `Obj` for a field of a reference type.
+    pub fn set<T: Copy + 'static>(self, obj: Obj, mut value: T) {
+        unsafe { rt!(field_set(obj, self.0, by_reference(&mut value))) }
+    }
+
+    /// Where `inner`, a field of the struct this field holds, is in `obj`. Good within the frame.
+    pub fn inside<T>(self, obj: Obj, inner: Field) -> *mut T {
+        let (outer, inner) = unsafe { (rt!(field_offset(self.0)), rt!(field_offset(inner.0))) };
+        (obj as *mut u8).wrapping_add(inside(outer, inner)) as *mut T
+    }
+
+    /// Points a static field of a reference type at an object.
+    pub fn set_static(self, value: Obj) {
+        unsafe { rt!(field_static_set(self.0, value)) }
     }
 
     /// A static field's value, a constant's too.
@@ -218,6 +231,24 @@ impl Field {
             rt!(field_static_get(self.0, value.as_mut_ptr() as *mut c_void));
             value.assume_init()
         }
+    }
+}
+
+// Both runtimes count a struct's fields from the header it has when boxed, which it hasn't inside an object
+const HEADER: usize = 16;
+
+fn inside(outer: usize, inner: usize) -> usize {
+    outer + inner - HEADER
+}
+
+// How both runtimes take a field's new value: an object as it is, anything else by its address. An
+// object's address would leave the field pointing at our stack, and crash the game when it reads it.
+fn by_reference<T: Copy + 'static>(value: &mut T) -> *mut c_void {
+    let address = value as *mut T as *mut c_void;
+    if TypeId::of::<T>() == TypeId::of::<Obj>() {
+        unsafe { *(address as *const Obj) }
+    } else {
+        address
     }
 }
 
@@ -272,6 +303,17 @@ pub fn array_len(array: Obj) -> usize {
     }
 }
 
+/// The objects in a List<T> of a reference type, good within the frame while the list is alive.
+pub fn list_items(list: Obj) -> Result<Vec<Obj>, String> {
+    if list.is_null() {
+        return Ok(Vec::new());
+    }
+    let class = Class::of(list);
+    let items: Obj = class.field("_items")?.get(list);
+    let size: i32 = class.field("_size")?.get(list);
+    Ok((0..size as usize).map(|i| array_get(items, i)).collect())
+}
+
 /// A managed object kept across frames: the collector won't take it while the handle lives.
 /// The handles are pointers on both runtimes: a u32 cut them in half and crashed each game.
 pub struct Pin(usize);
@@ -320,3 +362,24 @@ macro_rules! field {
 }
 
 pub use crate::{class, field, method};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_takes_an_object_itself_and_a_value_by_its_address() {
+        let mut number = 1.5f32;
+        let address = &mut number as *mut f32 as *mut c_void;
+        assert_eq!(by_reference(&mut number), address);
+        let mut object: Obj = address;
+        assert_eq!(by_reference(&mut object), address);
+    }
+
+    #[test]
+    fn a_structs_own_field_is_found_without_its_boxed_header() {
+        // The struct at 0x40 of the object: its first field is right there, its third 8 bytes on
+        assert_eq!(inside(0x40, HEADER), 0x40);
+        assert_eq!(inside(0x40, HEADER + 8), 0x48);
+    }
+}

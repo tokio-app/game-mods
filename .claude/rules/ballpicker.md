@@ -30,7 +30,7 @@ Built this way, not confirmed yet:
 
 ## Traps
 
-- Unity calls the tick (`Application.onBeforeRender`) on every frame, menus and loading screens included, so each action checks for a session itself: none alive, or its state at `UiState.MainMenu`, answers `not_in_game`; a session still without its economy answers `busy`. Those two readings come from member names; confirm them in the game.
+- Unity calls the tick (`unity::call_each_frame`) on every frame, menus and loading screens included, so each action checks for a session itself: none alive, or its state at `UiState.MainMenu`, answers `not_in_game`; a session still without its economy answers `busy`. Those two readings come from member names; confirm them in the game.
 - Only the pause stops time (`UiState.Paused`, and `Feedback` opened from it, set `Time.timeScale` to 0). The shop, settings, stats and the other menus keep it running, and actions run behind them.
 - `GameSession.Unstuck` resumes a paused game (`ResumeGame`): that's one reason `teleport` waits out the pause. Its warp home skips a flying player, so the mod warps them itself.
 - The fly is the game's developer noclip (`SetGodFly`): the player's collider is off, so they go through walls and the ground. When it ends they fall; the game's own fall rescue (`TickStuckRescue`) brings them home from under the map, but a player left inside a wall has to use the game's Unstuck. `SetGodFly(true)` does nothing in the cart, and getting in turns it off, so the mod turns it on again after.

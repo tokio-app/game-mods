@@ -8,6 +8,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use tokio_mod_core::protocol::{busy, Reply};
 use tokio_mod_core::runtime::{arg, class, field, method, string, unbox, unbox_bool, Method, Obj};
+use tokio_mod_core::timer::Timer;
 use tokio_mod_core::unity::{self, Vec3};
 
 /// One upgrade a boost changes: its effect becomes `factor` times what it was, and at least `min`.
@@ -40,39 +41,6 @@ pub const BOOSTS: &[Boost] = &[
     // Balls already in it stay: the bag is only full until it ends
     Boost { id: "tiny_bag", changes: &[Change { upgrade: "backpack", factor: 0.1, min: 1.0 }] },
 ];
-
-/// When an effect ends, in game seconds.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Timer(Option<f64>);
-
-impl Timer {
-    /// Starts it, or adds the seconds to it while it runs. Says whether it was running.
-    fn add(&mut self, now: f64, seconds: f64) -> bool {
-        match self.0 {
-            Some(end) if end > now => {
-                self.0 = Some(end + seconds);
-                true
-            }
-            _ => {
-                self.0 = Some(now + seconds);
-                false
-            }
-        }
-    }
-
-    fn on(&self) -> bool {
-        self.0.is_some()
-    }
-
-    /// True once, on the first frame past its end.
-    fn ended(&mut self, now: f64) -> bool {
-        let ended = self.0.is_some_and(|end| now >= end);
-        if ended {
-            self.0 = None;
-        }
-        ended
-    }
-}
 
 #[derive(Default)]
 struct Effects {
@@ -348,27 +316,6 @@ fn end_all(session: Obj, on: Effects) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_timer_adds_seconds_while_it_runs() {
-        let mut t = Timer::default();
-        assert!(!t.add(100.0, 10.0));
-        assert!(t.add(105.0, 10.0), "still running");
-        assert!(!t.ended(119.9));
-        assert!(t.ended(120.0));
-        assert!(!t.on());
-        assert!(!t.ended(121.0), "ends once");
-    }
-
-    #[test]
-    fn a_timer_past_its_end_starts_over() {
-        let mut t = Timer::default();
-        t.add(0.0, 5.0);
-        // Ran out, but no frame saw it end yet: it starts from now, not from its old end
-        assert!(!t.add(8.0, 5.0));
-        assert!(!t.ended(12.9));
-        assert!(t.ended(13.0));
-    }
 
     #[test]
     fn a_spin_turns_once_whatever_the_frames() {

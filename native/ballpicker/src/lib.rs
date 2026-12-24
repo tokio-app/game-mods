@@ -1,7 +1,7 @@
 //! Tokio for Ball Picker as one native DLL. The game loads it as version.dll from its own folder.
 //!
 //! The shared core (`tokio-mod-core`) gets in through Mono. Then `start` has Unity call `tick` once
-//! a frame (Application.onBeforeRender), which runs the queued requests on the main thread.
+//! a frame (unity::call_each_frame), which runs the queued requests on the main thread.
 
 mod game;
 

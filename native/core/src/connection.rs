@@ -6,6 +6,7 @@ use crate::log;
 use crate::log::Once;
 use crate::protocol::SUBPROTOCOL;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -127,6 +128,13 @@ fn error_text(code: u32) -> String {
 struct Socket(Handle);
 unsafe impl Send for Socket {}
 
+static CONNECTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether Tokio is there now, with this game on: what a mod changes for a stream only waits for it.
+pub fn connected() -> bool {
+    CONNECTED.load(Ordering::Relaxed)
+}
+
 /// Stays connected to Tokio, calling `handle` with each text message and an outbox for its replies.
 /// Returns only after a 4000 close or if WinHTTP can't load.
 pub fn run(address: &str, port: u16, game: &str, user_agent: &str, handle: impl Fn(&str, &Outbox)) {
@@ -149,7 +157,10 @@ pub fn run(address: &str, port: u16, game: &str, user_agent: &str, handle: impl 
             Ok(socket) => {
                 failures.reset();
                 log!("Connected to Tokio at {uri}.");
-                if unsafe { serve(w, socket, &handle) } == Some(REPLACED) {
+                CONNECTED.store(true, Ordering::Relaxed);
+                let closed = unsafe { serve(w, socket, &handle) };
+                CONNECTED.store(false, Ordering::Relaxed);
+                if closed == Some(REPLACED) {
                     // Retrying would take the socket back from the other copy, and the two would take turns
                     log!("Not reconnecting until the game restarts.");
                     return;

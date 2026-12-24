@@ -4,9 +4,9 @@
 //!
 //! A game crate describes itself with `main!`, which writes its DllMain and its exports:
 //!
-//! - `DllMain` points UnityPlayer.dll's import of GetProcAddress at the loader's, so that when Unity
-//!   asks the runtime for its init function it gets the loader's, which calls the real one and
-//!   then sets up on the main thread (`setup`).
+//! - `DllMain` has the loader hook UnityPlayer.dll's imports, so that when Unity asks the runtime
+//!   for its init function it gets the loader's, which calls the real one and then sets up on the
+//!   main thread (`setup`).
 //! - The game's `start` hooks a per-frame tick source, which calls `frame` on the main thread.
 //!   `frame` runs the queued requests with the game's `run`, then the game's own `tick`.
 //! - The socket to Tokio runs on its own threads, which never touch the runtime: its garbage
@@ -21,6 +21,7 @@ pub mod protocol;
 pub mod proxy;
 pub mod queue;
 pub mod runtime;
+pub mod timer;
 pub mod unity;
 
 pub use jobs::frame;

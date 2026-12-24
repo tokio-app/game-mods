@@ -11,9 +11,11 @@ paths:
 ## Loading
 
 - UnityPlayer.dll imports `version.dll`, which isn't one of Windows' known DLLs, so the game loads the one in its own folder. `version_dll_exports!()` passes Windows' 17 functions on to the real one in the system folder, so each game crate must invoke it (through `main!`): the exports live in the game's own DLL.
-- `DllMain` only patches UnityPlayer's import of `GetProcAddress` (`loader.rs`), and only in the game's exe (`Game.exe`): its crash handler loads the same folder's `version.dll`. Keep DllMain to that: it runs under Windows' loader lock, before UnityPlayer's own DllMain.
+- `DllMain` only patches UnityPlayer's `LoadLibrary` imports (`loader.rs`), and only in the game's exe (`Game.exe`): its crash handler loads the same folder's `version.dll`. Keep DllMain to that: it runs under Windows' loader lock, before UnityPlayer's own DllMain.
+- UnityPlayer's import of `GetProcAddress` is taken at its first `LoadLibrary`, never in `DllMain`: BepInEx's loader (`winhttp.dll`) takes the same import in its own `DllMain` and finds it by the function's address, so with ours already there BepInEx never started (0.1.1 and before). Ours calls what the import pointed at, BepInEx's hook included. Checked in PEAK with BepInExPack_PEAK 5.4.75301 (2026-12-24), and with Ball Picker's Mono in a stand-in; not yet in Playrooms, whose BepInEx 6 has the same loader.
 - **IL2CPP:** the wrapper for `il2cpp_init` calls the real one and sets up right after, on the main thread, with the game's assemblies loaded.
 - **Mono:** `mono_jit_init_version` only starts the runtime; Unity loads the assemblies later. So its wrapper loads the API and records the main thread, and setup waits for Unity's first `mono_runtime_invoke` on that thread once `UnityEngine.Application` resolves. Unity keeps the pointer it got, so that wrapper stays for good and only passes calls on after setup.
+- **Mono's setup never uses `UnityEngine.Application`** (looking the class up is fine): BepInEx 5 starts the player's plugins in its static constructor, which would run right there, before the engine is ready. So `call_each_frame` registers with `BeforeRenderHelper`, all that `Application.onBeforeRender` does.
 - The C runtime is linked in (`+crt-static`): the game can't start at all when `version.dll` fails to load, and players may not have the VC++ runtime.
 - Two cdylibs named `version` in one workspace overwrite each other's file, so each game's lib is `tokio_<game>` and the release renames it to `version.dll` (`releases.md`).
 
@@ -28,6 +30,9 @@ paths:
 
 - `runtime::` is one API over both backends; game code and `unity.rs` don't know which runs. A function a backend lacks is added to both, behind the same signature.
 - Lookups (`class!`, `method!`, `field!`) run once and keep their result, a missing one too: an action whose game call is gone answers `failed` with the name, and the rest keep working. So a lookup must never run before the game's assemblies are loaded, or its failure is kept for good.
+- `Field::set` takes a value, or an `Obj` for a field of a reference type: both runtimes want that one itself, not its address (`by_reference`). An address there crashed PEAK as soon as the game read the field.
+- `Field::inside` finds a field of a struct held in an object. Both runtimes count a struct's fields from the 16-byte header it has when boxed, which it hasn't there. Never read a game's whole struct into one of ours: the runtime copies all of it, over our stack if a game update made it bigger.
+- `connection::connected()` says whether Tokio is there now: a mod changes the game's own rules for a stream only then (PEAK's last minute).
 - `Method::call` takes, per argument, the object for a reference type, a pointer to the value for a value type, and a pointer to the storage for `out` and `ref`. A value type comes back boxed. The game's exception comes back as its text (`failed`).
 - Mono: `mono_string_new`, `mono_type_get_object` and `mono_object_new` take the domain; field lookups walk the parent classes by hand; "generic" is read from the method's full name.
 

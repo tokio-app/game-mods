@@ -25,7 +25,7 @@ Read the diff before writing anything: `git diff` for uncommitted work, `git dif
   - The protocol: its mods socket and `.claude/rules/mods.md` (Unity games), or `MinecraftConnection` and `.claude/rules/minecraft-connection.md` (Minecraft), changed together with this repo.
   - The catalog's format or a release's file names: its mods catalog parser and `.claude/rules/mod-installs.md`.
   - A new game: the `add-game` skill.
-- **The website, `../tokio-web`** (read its `AGENTS.md` first): the Games page, `src/content/docs/docs/features/games.mdx` and its Spanish copy in `src/content/docs/es/docs/`, for a game's install, actions and settings; `src/lib/release.ts` (`getModDownload`) when release file names or tags change.
+- **The website, `../tokio-web`** (read its `AGENTS.md` first): the game's own page, `src/content/docs/docs/features/games/<game>.mdx` and its Spanish copy in `src/content/docs/es/docs/`, for its actions and what's particular to it; `_setup.mdx` beside them for what every mod's install shares; `src/lib/release.ts` (`getModDownload`) when release file names or tags change.
 
 ## Writing
 

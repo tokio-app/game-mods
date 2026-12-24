@@ -5,7 +5,7 @@
 Tokio's game mods: they connect games without a way in of their own to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's **Games** page runs a game's actions when LIVE events fire, and the game's mod runs them in the game.
 
 - **Minecraft: Java Edition** (`minecraft/`): a client-only Fabric mod in Java, for single-player and LAN worlds the player hosts. The host types `/tokio connect [address]`, and the mod runs Tokio's commands in the integrated server. It speaks Tokio's Java protocol, `tokio.java.v1` on port 37892 (`minecraft/PROTOCOL.md`). It moved here from `tokio-app/minecraft-mod`, which keeps its releases up to 0.2.3.
-- **The Unity games** (`native/`): Playrooms (IL2CPP) and Ball Picker (Mono), each one native DLL written in Rust. Players drop it next to the game's exe as `version.dll`, and nothing else. It connects to Tokio by itself when the game starts and retries every 5 s; Tokio listens only while the game is on in its Games page. They speak `tokio.mod.v1` on port 37893 (`PROTOCOL.md`). Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history.
+- **The Unity games** (`native/`): Playrooms and Shred a Billion (IL2CPP), Ball Picker, PEAK and One Million Coins (Mono), each one native DLL written in Rust. Players drop it next to the game's exe as `version.dll`, and nothing else. It connects to Tokio by itself when the game starts and retries every 5 s; Tokio listens only while the game is on in its Games page. They speak `tokio.mod.v1` on port 37893 (`PROTOCOL.md`). Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history.
 - **Releases:** each game's mod is released on its own, tagged `<game>-v<version>`. Every release also carries `mods.json`, the catalog Tokio fetches to install and update the mods itself.
 - Repository `tokio-app/game-mods`, MIT.
 
@@ -59,6 +59,9 @@ native/               the Cargo workspace for the Unity games
     src/connection.rs   the WinHTTP WebSocket client; protocol.rs, queue.rs, log.rs, proxy.rs
   playrooms/          Playrooms' DLL: src/lib.rs (its main! and tick source), src/game/ (its actions), README.md
   ballpicker/         Ball Picker's DLL, the same shape
+  peak/               PEAK's DLL, the same shape
+  onemillioncoins/    One Million Coins' DLL, the same shape
+  shredabillion/      Shred a Billion's DLL, the same shape
 PROTOCOL.md           tokio.mod.v1, the Unity games' contract with Tokio
 scripts/              release-notes.sh, catalog.sh
 tools/dump-types/     lists an assembly's types and members, to find a game's
@@ -80,6 +83,9 @@ Notes for one area live in `.claude/rules/`. Claude Code loads each one when it 
 - `protocol.md`: `tokio.mod.v1` and the socket, the contract with Tokio's mods socket
 - `playrooms.md`: Playrooms' actions: the user's calls and the game's traps
 - `ballpicker.md`: Ball Picker, a Mono game: what it offers and what's decided
+- `peak.md`: PEAK, a Mono game played in lobbies: what's decided, whose game decides what, and its traps
+- `onemillioncoins.md`: One Million Coins, a Mono game: how its coins must add up, its leaderboards, and its traps
+- `shredabillion.md`: Shred a Billion, an IL2CPP game: its services, its money, its leaderboard and its traps
 - `minecraft.md`: the Minecraft mod: threads, the world, only the host, hazards, morphs and their attacks, the mobs Tokio spawns
 - `minecraft-tests.md`: the Minecraft mod's unit, server and client game tests
 - `releases.md`: tags, the release workflow, the zips and the catalog Tokio installs from, CI
@@ -106,7 +112,7 @@ When a procedure changes, update its skill with it.
 
 The game loads the DLL as `version.dll` from its folder. The DLL points UnityPlayer's import of `GetProcAddress` at its own, so it can wrap the runtime's start (`il2cpp_init`, or `mono_jit_init_version`), then runs everything on the game's main thread: once a frame, `frame()` takes the requests the socket's thread queued, runs each with the game's `run` and queues its reply, then runs the game's `tick`. Only the main thread ever calls the game's runtime. The details are in `native.md`.
 
-- A game crate is its `main!` (id, name, file stem, exe, catalog, `start`, `run`, `tick`) and its actions. `start` hooks the game's per-frame tick source: Playrooms swaps `DayTimeService.Update`'s code pointer, which ticks only during a shift; Ball Picker subscribes to `Application.onBeforeRender`, which ticks on every frame, menus included.
+- A game crate is its `main!` (id, name, file stem, exe, catalog, `start`, `run`, `tick`) and its actions. `start` hooks the game's per-frame tick source: Playrooms swaps `DayTimeService.Update`'s code pointer, which ticks only during a shift, and Shred a Billion its Steam driver's, which ticks on every frame; Ball Picker, PEAK and One Million Coins have Unity call it before each render (`unity::call_each_frame`), so it ticks on every frame, menus included.
 - An action ends `ok`, or with a code: `busy` when the game will take it soon (Tokio sends it again every second until it does), `not_now` when it can't here, `not_in_game`, `failed`. Answer `busy` only for what clears by itself.
 - Each action reaches the game through the runtime API, looking up each class, method and field by name the first time. A missing one answers `failed` with its name, and the rest keep working.
 - Each DLL carries the marker `TokioMod/<game>/<version>`, which Tokio reads to tell its installed version from another mod's `version.dll`.
@@ -117,8 +123,9 @@ A client-only Fabric mod: its code runs in the integrated server of the world th
 
 ### Finding a game's types
 
-- **Mono games** (Ball Picker): the game's own assemblies, in `<Game>_Data/Managed`, are plain .NET. The dumper reads them as they are.
+- **Mono games** (Ball Picker, PEAK, One Million Coins): the game's own assemblies, in `<Game>_Data/Managed`, are plain .NET. The dumper reads them as they are.
 - **IL2CPP games** (Playrooms): install BepInEx in the game on your PC only, and start it once. Its first start generates `BepInEx\interop\*.dll`, wrappers for the game's code, which the dumper reads. The mods don't use BepInEx.
+- Without BepInEx (Shred a Billion): a test copy of the game's own mod lists its classes at the first tick through IL2CPP's C API (`il2cpp_image_get_class`, `il2cpp_class_get_methods`, `il2cpp_class_get_fields`), with constants and parameter names too.
 
 ```sh
 dotnet run --project tools/dump-types -- "<GameDir>\BallPicker_Data\Managed\GolfYard.dll" > dumps/types.txt   # every type
@@ -152,7 +159,7 @@ The mods are MIT. Treat license compliance as part of every change.
 
 ## Website
 
-Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) documents each game's install and actions on its Games page, in English and Spanish, and links each mod's newest file (`getModDownload`). Update it when a game's install, actions or settings change, or a game is added. The `sync-docs` skill says where.
+Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) documents each game's install and actions on a page of its own under Games, in English and Spanish, and links each mod's newest file (`getModDownload`). Update it when a game's install, actions or settings change, or a game is added. The `sync-docs` skill says where.
 
 ## Other repos
 
@@ -170,5 +177,5 @@ Each has its own `AGENTS.md`, and the `sync-docs` skill says what a change needs
 - Text a mod shows the player is short and plain: "Connected to Tokio." No prefixes like `[Tokio]`, no colors beyond the game's own for errors.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`), subject under 100 characters, body wrapped at 72 columns. Never add Co-Authored-By or "Generated with" lines.
 - Don't push or publish; the user does. Hand them the commands.
-- Keep `PROTOCOL.md`, `minecraft/PROTOCOL.md`, each game's README and Tokio's docs (`../tokio-web`, the Games page docs) in step with the code.
+- Keep `PROTOCOL.md`, `minecraft/PROTOCOL.md`, each game's README and Tokio's docs (`../tokio-web`, the game's page) in step with the code.
 - Only the user starts the games: ask them before a check in the game, and to close a game before its DLL is replaced (Windows keeps it in use while the game runs).

@@ -112,9 +112,13 @@ pub fn find_all(class: Class) -> Result<Obj, String> {
     method!("UnityEngine", "Resources", "FindObjectsOfTypeAll", 1)?.call(null_mut(), &mut [class.type_object()])
 }
 
-/// Has Unity call `tick` on the main thread once a frame from now on, before it renders
-/// (Application.onBeforeRender), menus and loading screens included. Mono only: the delegate wraps
-/// the native function (Marshal.GetDelegateForFunctionPointer).
+/// Has Unity call `tick` on the main thread once a frame from now on, before it renders, menus and
+/// loading screens included. Mono only: the delegate wraps the native function
+/// (Marshal.GetDelegateForFunctionPointer).
+///
+/// It registers with BeforeRenderHelper, all that Application.onBeforeRender does. BepInEx 5 starts
+/// its plugins in Application's static constructor, so using Application here, before Unity is
+/// ready, would start them too early.
 pub fn call_each_frame(tick: unsafe extern "system" fn()) -> Result<(), String> {
     let action = find_class("UnityEngine.Events", "UnityAction")?;
     let mut function = tick as usize;
@@ -127,7 +131,7 @@ pub fn call_each_frame(tick: unsafe extern "system" fn()) -> Result<(), String> 
         "System.Type"
     )?
     .call(null_mut(), &mut [arg(&mut function), action.type_object()])?;
-    method!("UnityEngine", "Application", "add_onBeforeRender", 1)?.call(null_mut(), &mut [delegate])?;
+    method!("UnityEngine", "BeforeRenderHelper", "RegisterCallback", 1)?.call(null_mut(), &mut [delegate])?;
     // The event holds it too; the handle, never freed, makes sure the collector never takes it
     Pin::new(delegate);
     Ok(())
@@ -148,6 +152,12 @@ pub fn transform(component: Obj) -> Result<Obj, String> {
 
 pub fn game_object(component: Obj) -> Result<Obj, String> {
     method!("UnityEngine", "Component", "get_gameObject", 0)?.call(component, &mut [])
+}
+
+/// A game object's component of a class, or null.
+pub fn get_component(game_object: Obj, class: Class) -> Result<Obj, String> {
+    method!("UnityEngine", "GameObject", "GetComponent", 1, "System.Type")?
+        .call(game_object, &mut [class.type_object()])
 }
 
 pub fn position(transform: Obj) -> Result<Vec3, String> {
@@ -174,9 +184,11 @@ pub fn time() -> Result<f32, String> {
     unbox(method!("UnityEngine", "Time", "get_time", 0)?.call(null_mut(), &mut [])?)
 }
 
-// Physics.DefaultRaycastLayers and QueryTriggerInteraction.UseGlobal, what the shorter overloads pass
-const DEFAULT_LAYERS: i32 = -5;
+/// Physics.DefaultRaycastLayers, what the shorter overloads pass.
+pub const DEFAULT_LAYERS: i32 = -5;
+// QueryTriggerInteraction: UseGlobal, which the shorter overloads pass too, and Ignore
 const USE_GLOBAL: i32 = 0;
+pub const IGNORE_TRIGGERS: i32 = 1;
 
 // RaycastHit's point is its first field; the rest of its 44 bytes isn't read
 #[repr(C)]
@@ -206,9 +218,18 @@ pub fn linecast(mut a: Vec3, mut b: Vec3) -> Result<Option<Vec3>, String> {
 }
 
 /// Where a ray hits something within `max` metres.
-pub fn raycast(mut origin: Vec3, mut direction: Vec3, mut max: f32) -> Result<Option<Vec3>, String> {
+pub fn raycast(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
+    cast(origin, direction, max, USE_GLOBAL)
+}
+
+/// Where a ray hits something solid within `max` metres: it goes through trigger zones.
+pub fn raycast_solid(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
+    cast(origin, direction, max, IGNORE_TRIGGERS)
+}
+
+fn cast(mut origin: Vec3, mut direction: Vec3, mut max: f32, mut triggers: i32) -> Result<Option<Vec3>, String> {
     let mut hit = Hit { point: Vec3::default(), rest: [0; 13] };
-    let (mut layers, mut triggers) = (DEFAULT_LAYERS, USE_GLOBAL);
+    let mut layers = DEFAULT_LAYERS;
     let m = method!(
         "UnityEngine",
         "Physics",
@@ -282,6 +303,11 @@ pub fn random() -> f32 {
 
 pub fn range(min: f32, max: f32) -> f32 {
     min + random() * (max - min)
+}
+
+/// One of them, at random.
+pub fn pick<T: Copy>(items: &[T]) -> T {
+    items[((random() * items.len() as f32) as usize).min(items.len() - 1)]
 }
 
 /// A point within the unit circle, as (x, y).
