@@ -76,12 +76,13 @@ After an action, the game's own message at the side of the screen says who sent 
 
 ## Checked in the game
 
-Checked on 2026-12-24 on SHRED A BILLION 1.0.26, in a stream run, with a stand-in for Tokio and the player saying what they saw:
+Checked on 2026-12-24 on SHRED A BILLION 1.0.26, in a stream run unless it says otherwise, with a stand-in for Tokio and the player saying what they saw:
 
 - Every action ran, most within 2 ms, the slowest in 17, and `Player.log` has no exception from them. After the timed ones each number was the game's own again.
 - 100,000,000 bills went to the shredder in 6 s and back in 7, to the bill, and 2,000,000 rained down with the player on the platform. The game ran at 12 to 40 frames a second throughout, and 15 to 22 before, on a PC without a graphics card.
 - 300,000,000 bills emptied the first level: its floor opened within 5 s, and the rest came out of the second.
 - With the button held, the bag stopped growing while the tools were jammed, and with each tool taken away.
 - A finished run is refused by the leaderboard's own rule (`RunMath.LeaderboardEligible`) after an action that helps, and isn't before.
+- In a normal run too, a new one: ten of the actions, with the money back to the bill, a jam that ended by itself, and the run saved as one that got help.
 
-Not checked: a normal run, co-op as the host or a guest, the ending, and a controller.
+Not checked: co-op as the host or a guest, the ending, and a controller.
