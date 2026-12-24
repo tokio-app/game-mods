@@ -2,8 +2,7 @@
 //! runs. While a menu is open the effects step aside.
 
 use super::timed::On;
-use std::ptr::null_mut;
-use tokio_mod_core::runtime::{arg, field, method, unbox, Method, Obj};
+use tokio_mod_core::runtime::{arg, array_get, array_len, class, field, method, unbox, Class, Obj, Pin};
 use tokio_mod_core::unity::{self, Quat, Vec3};
 
 /// Something of the camera's before we changed it, and after: Cinemachine may not place it on a frame.
@@ -21,42 +20,89 @@ pub struct View {
     lens: Option<Changed<f32>>,
     // How far the dizzy view sways, from 0 to 1: it starts and ends gently
     sway: f32,
-    // The world's fog, while it's dark
-    fog: Option<Fog>,
+    // What there was before the dark: the lighting, and behind the camera
+    dark: Option<Dark>,
+    behind: Option<Behind>,
 }
 
-/// The world's fog (RenderSettings). This game's build of Unity kept only its color and its density: it
-/// has no mode, start or end to set.
-#[derive(Clone, Copy)]
-struct Fog {
-    on: bool,
-    color: [f32; 4],
-    density: f32,
+/// The dark: what the game's own lighting (EnvironmentLighting, in each of its volumes) had before it.
+/// The game sets its fog and its sun from there on every frame, so Unity's own settings change nothing.
+struct Dark(Vec<(Pin, Was)>);
+
+/// A number or a color of the lighting's, as it was.
+enum Was {
+    Number(f32),
+    Color([f32; 4]),
 }
 
-// So thick that nothing shows a few metres away
-const DARK: Fog = Fog { on: true, color: [0.0, 0.0, 0.0, 1.0], density: 0.45 };
+const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+// So thick that nothing shows a few metres away. The game's caves have 0.04
+const FOG: f32 = 0.35;
 
-impl Fog {
-    fn now() -> Result<Fog, String> {
-        fn get<T: Copy>(get: Result<Method, String>) -> Result<T, String> {
-            unbox(get?.call(null_mut(), &mut [])?)
+impl Dark {
+    fn fall() -> Result<Dark, String> {
+        let lights = unity::find_all(class!("QuadrillionCarrots.Rendering", "EnvironmentLighting")?)?;
+        let mut was = Vec::new();
+        for light in 0..array_len(lights) {
+            let light = array_get(lights, light);
+            for (field, dark) in [
+                (field!("QuadrillionCarrots.Rendering", "EnvironmentLighting", "FogDensity")?, FOG),
+                (field!("QuadrillionCarrots.Rendering", "EnvironmentLighting", "SunIntensity")?, 0.0),
+                (field!("QuadrillionCarrots.Rendering", "EnvironmentLighting", "ReflectionIntensity")?, 0.0),
+            ] {
+                let number: Obj = field.get(light);
+                let value = Class::of(number).field("m_Value")?;
+                was.push((Pin::new(number), Was::Number(value.get(number))));
+                value.set(number, dark);
+            }
+            let color: Obj = field!("QuadrillionCarrots.Rendering", "EnvironmentLighting", "FogColor")?.get(light);
+            let value = Class::of(color).field("m_Value")?;
+            was.push((Pin::new(color), Was::Color(value.get(color))));
+            value.set(color, BLACK);
         }
-        Ok(Fog {
-            on: get::<u8>(method!("UnityEngine", "RenderSettings", "get_fog", 0))? != 0,
-            color: get(method!("UnityEngine", "RenderSettings", "get_fogColor", 0))?,
-            density: get(method!("UnityEngine", "RenderSettings", "get_fogDensity", 0))?,
+        if was.is_empty() {
+            return Err("The game has no lighting to darken".into());
+        }
+        Ok(Dark(was))
+    }
+
+    fn lift(self) -> Result<(), String> {
+        for (pin, was) in self.0 {
+            let of = pin.get();
+            if !of.is_null() {
+                let value = Class::of(of).field("m_Value")?;
+                match was {
+                    Was::Number(number) => value.set(of, number),
+                    Was::Color(color) => value.set(of, color),
+                }
+            }
+            pin.free();
+        }
+        Ok(())
+    }
+}
+
+/// What the camera shows behind everything: the sky, or a plain color.
+#[derive(Clone, Copy)]
+struct Behind {
+    clear: i32,
+    color: [f32; 4],
+}
+
+// CameraClearFlags.SolidColor
+const NO_SKY: Behind = Behind { clear: 2, color: BLACK };
+
+impl Behind {
+    fn now(camera: Obj) -> Result<Behind, String> {
+        Ok(Behind {
+            clear: unbox(method!("UnityEngine", "Camera", "get_clearFlags", 0)?.call(camera, &mut [])?)?,
+            color: unbox(method!("UnityEngine", "Camera", "get_backgroundColor", 0)?.call(camera, &mut [])?)?,
         })
     }
 
-    fn set(mut self) -> Result<(), String> {
-        for (set, value) in [
-            (method!("UnityEngine", "RenderSettings", "set_fog", 1), arg(&mut self.on)),
-            (method!("UnityEngine", "RenderSettings", "set_fogColor", 1), arg(&mut self.color)),
-            (method!("UnityEngine", "RenderSettings", "set_fogDensity", 1), arg(&mut self.density)),
-        ] {
-            set?.call(null_mut(), &mut [value])?;
-        }
+    fn set(mut self, camera: Obj) -> Result<(), String> {
+        method!("UnityEngine", "Camera", "set_clearFlags", 1)?.call(camera, &mut [arg(&mut self.clear)])?;
+        method!("UnityEngine", "Camera", "set_backgroundColor", 1)?.call(camera, &mut [arg(&mut self.color)])?;
         Ok(())
     }
 }
@@ -73,7 +119,8 @@ impl View {
             && !self.narrow
             && self.lens.is_none()
             && self.sway <= 0.0
-            && self.fog.is_none()
+            && self.dark.is_none()
+            && self.behind.is_none()
     }
 
     pub fn tick(&mut self, on: &On, now: f64, dt: f32, blocked: bool) -> Result<(), String> {
@@ -99,7 +146,8 @@ impl View {
             return Ok(());
         }
         self.turn(unity::transform(camera)?, turned)?;
-        self.zoom(camera, lens)
+        self.zoom(camera, lens)?;
+        self.sky(camera)
     }
 
     fn turn(&mut self, camera: Obj, before: Option<Changed<Quat>>) -> Result<(), String> {
@@ -114,9 +162,8 @@ impl View {
             place.call(camera, &mut [arg(&mut own)])?;
         }
         if self.angles != Vec3::default() {
-            let Vec3 { mut x, mut y, mut z } = self.angles;
-            method!("UnityEngine", "Transform", "Rotate", 3, "Single", "Single", "Single")?
-                .call(camera, &mut [arg(&mut x), arg(&mut y), arg(&mut z)])?;
+            place.call(camera, &mut [arg(&mut own.then(Quat::euler(self.angles)))])?;
+            // What reads back, to know it again: Unity rounds a rotation a little on its way in
             self.turned = Some(Changed { own, ours: now()? });
         }
         Ok(())
@@ -134,20 +181,32 @@ impl View {
         Ok(())
     }
 
-    /// Black fog close by, instead of the world's own.
+    /// No sun, and black fog close by.
     fn darken(&mut self, dark: bool) -> Result<(), String> {
-        if dark && self.fog.is_none() {
-            self.fog = Some(Fog::now()?);
-            DARK.set()?;
+        if dark && self.dark.is_none() {
+            self.dark = Some(Dark::fall()?);
         } else if !dark {
-            if let Some(fog) = self.fog.take() {
-                fog.set()?;
+            if let Some(dark) = self.dark.take() {
+                dark.lift()?;
             }
         }
         Ok(())
     }
 
-    /// The world is gone: the fog isn't its own, so it's put back all the same.
+    /// No sky either while it's dark: no fog covers it.
+    fn sky(&mut self, camera: Obj) -> Result<(), String> {
+        if self.dark.is_some() && self.behind.is_none() {
+            self.behind = Some(Behind::now(camera)?);
+            NO_SKY.set(camera)?;
+        } else if self.dark.is_none() {
+            if let Some(behind) = self.behind.take() {
+                behind.set(camera)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The world is gone: the lighting isn't its own, so it's put back all the same.
     pub fn end(mut self) -> Result<(), String> {
         self.darken(false)
     }
