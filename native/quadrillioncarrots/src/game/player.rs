@@ -1,0 +1,77 @@
+//! What happens to the player at once: thrown, bonked, sent somewhere else.
+
+use super::Scene;
+use std::f32::consts::TAU;
+use tokio_mod_core::protocol::{not_now, Done};
+use tokio_mod_core::runtime::{arg, array_get, array_len, class, method, unbox, Obj};
+use tokio_mod_core::unity::{self, Vec3, UP};
+
+// Metres per second. The game falls at 25 per second
+const LAUNCH: f32 = 20.0;
+const PUSH: f32 = 14.0;
+const PUSH_HOP: f32 = 6.0;
+// Seconds the movement library doesn't hold the player to the ground, or they'd never leave it
+const OFF_GROUND: f32 = 0.2;
+
+/// Throws the player, whatever they were doing.
+pub fn throw(player: Obj, mut speed: Vec3, mut sideways: bool) -> Result<(), String> {
+    method!("ECM2", "Character", "PauseGroundConstraint", 1)?.call(player, &mut [arg(&mut { OFF_GROUND })])?;
+    method!("ECM2", "Character", "LaunchCharacter", 3)?
+        .call(player, &mut [arg(&mut speed), arg(&mut true), arg(&mut sideways)])?;
+    Ok(())
+}
+
+/// A level direction, any.
+fn any_way() -> Vec3 {
+    let turn = unity::range(0.0, TAU);
+    Vec3::new(turn.cos(), 0.0, turn.sin())
+}
+
+pub fn launch(scene: &Scene) -> Done {
+    Ok(throw(scene.player, UP.scale(LAUNCH), false)?)
+}
+
+pub fn push(scene: &Scene) -> Done {
+    Ok(throw(scene.player, any_way().scale(PUSH).add(UP.scale(PUSH_HOP)), true)?)
+}
+
+/// The game's own rake, stepped on.
+pub fn bonk(scene: &Scene) -> Done {
+    let rakes = unity::find_all(class!("", "RakeTrapBonkV3")?)?;
+    if array_len(rakes) == 0 {
+        return Err(not_now("There's no rake in this world."));
+    }
+    method!("", "RakeTrapBonkV3", "Bonk", 1)?.call(array_get(rakes, 0), &mut [scene.player])?;
+    Ok(())
+}
+
+pub fn feet(player: Obj) -> Result<Vec3, String> {
+    unbox(method!("ECM2", "Character", "GetPosition", 0)?.call(player, &mut [])?)
+}
+
+fn send(player: Obj, mut to: Vec3) -> Result<(), String> {
+    method!("QuadrillionCarrots", "PlayerCharacter", "Teleport", 1, "Vector3")?.call(player, &mut [arg(&mut to)])?;
+    Ok(())
+}
+
+const TELEPORT: (f32, f32) = (12.0, 45.0);
+// How far above and below the player's feet the ground may be
+const SEARCH: (f32, f32) = (12.0, 24.0);
+const TRIES: u32 = 24;
+
+/// Somewhere else on the ground nearby.
+pub fn teleport(scene: &Scene) -> Done {
+    let feet = feet(scene.player)?;
+    for _ in 0..TRIES {
+        let over = feet.add(any_way().scale(unity::range(TELEPORT.0, TELEPORT.1))).add(UP.scale(SEARCH.0));
+        if let Some(ground) = unity::raycast_solid(over, UP.scale(-1.0), SEARCH.1)? {
+            return Ok(send(scene.player, ground.add(UP.scale(0.2)))?);
+        }
+    }
+    Err(not_now("There's no ground to go to around here."))
+}
+
+/// Back to where the player started from.
+pub fn to_start(scene: &Scene) -> Done {
+    Ok(send(scene.player, scene.start()?)?)
+}
