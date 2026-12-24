@@ -7,7 +7,7 @@ name: Release
 # notes already edited in the release are kept. Run it by hand to rebuild the catalog alone.
 on:
   push:
-    tags: ["minecraft-v*", "playrooms-v*", "ballpicker-v*"]
+    tags: ["minecraft-v*", "playrooms-v*", "ballpicker-v*", "peak-v*"]
   workflow_dispatch:
 
 concurrency:

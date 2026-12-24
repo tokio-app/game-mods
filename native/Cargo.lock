@@ -14,6 +14,13 @@ name = "tokio-mod-core"
 version = "0.1.0"
 
 [[package]]
+name = "tokio-peak"
+version = "0.1.0"
+dependencies = [
+ "tokio-mod-core",
+]
+
+[[package]]
 name = "tokio-playrooms"
 version = "0.1.1"
 dependencies = [

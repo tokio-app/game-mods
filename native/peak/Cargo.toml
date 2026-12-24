@@ -1,0 +1,15 @@
+[package]
+name = "tokio-peak"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+# Shipped as version.dll, the name the game loads from its folder; the release renames it, since two
+# cdylibs named version would overwrite each other in the workspace's target folder
+[lib]
+name = "tokio_peak"
+crate-type = ["cdylib"]
+
+[dependencies]
+tokio-mod-core = { path = "../core" }

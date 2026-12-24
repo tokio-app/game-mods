@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Publish a version of one game's Tokio mod (minecraft, playrooms, ballpicker). Bumps its version, previews the notes, commits and tags <game>-v<version>, then, once the user pushes, watches the Release workflow until the GitHub release has its file and the catalog. Use only when the user asks for a release."
+description: "Publish a version of one game's Tokio mod (minecraft, playrooms, ballpicker, peak). Bumps its version, previews the notes, commits and tags <game>-v<version>, then, once the user pushes, watches the Release workflow until the GitHub release has its file and the catalog. Use only when the user asks for a release."
 argument-hint: "<game> [version]"
 disable-model-invocation: true
 ---
