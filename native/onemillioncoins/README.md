@@ -27,8 +27,10 @@ The other actions leave both as they are. Achievements aren't touched.
 ## When it answers what
 
 - `not_in_game`: the main menu, and a vault whose last coin is in the bank.
-- `busy`, which Tokio sends again every second: the game is paused, in a menu or in the background, on the lift or in the ending; `spill_bag` with an empty bag, or `fill_bag` with one more than half full; a move while one of the game's tools has the player in the air.
+- `busy`, which Tokio sends again every second: the game is paused, in a menu, on the lift or in the ending; `spill_bag` with an empty bag, or `fill_bag` with one more than half full; a move while one of the game's tools has the player in the air.
 - `not_now`: what this run can't do, like coins from an empty pile, any out of an empty bank, or another tool when the player only has their hands.
+
+The game pauses itself when its window loses the focus. **Allow background play**, in its settings, keeps it going, and the actions with it.
 
 ## Actions
 
@@ -80,5 +82,7 @@ Checked on 2026-12-24 on One Million Coins 1.2.2, with a stand-in for Tokio and 
 - 20,000 `coins` and 20,000 `coins_back` sent at once left the bank as it was.
 - The coins that came back lifted the player out of a pit. Under a gallery and under the platform by the machine, the player went back to the start once the coins closed them in, and not before: 5,000 back under a ceiling 2 metres up left them there.
 - The lifetime coins kept what was banked before the first gift, and nothing after it.
+- Three actions sent during a pause waited 14 s, and 25 s in another one, and ran as soon as the game went on.
+- Tokio itself connects to it, and its Test waits while the game is in the background.
 
 Not checked: the last coin and the ending, the actions during a lift ride, tools other than the hands and the shovel, and a controller.
