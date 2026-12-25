@@ -49,6 +49,7 @@ pub(crate) use taking;
 const ACTIONS: &[(&str, bool)] = &[
     ("carrots", true),
     ("carrots_back", true),
+    ("carrot_rain", true),
     ("fill_bag", false),
     ("burst_bag", false),
     ("exploding_carrot", false),
@@ -90,6 +91,7 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
     match id {
         "carrots" => carrots::to_sell(scene, amount),
         "carrots_back" => carrots::back(scene, amount),
+        "carrot_rain" => carrots::rain(scene, amount),
         "fill_bag" => carrots::fill_bag(scene),
         "burst_bag" => carrots::burst_bag(scene),
         "exploding_carrot" => creatures::exploding_carrot(scene),

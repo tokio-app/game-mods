@@ -1,10 +1,13 @@
 //! The carrots: out of the ground, into the bag, over to the selling point, and back onto the field.
 //!
-//! The mod only moves them, and only the ways the game itself does. A tool pulls them (`Interact`, what
+//! The mod moves them, and only the ways the game itself does. A tool pulls them (`Interact`, what
 //! every tool goes through), which puts them in the bag; the bag hands them out by the field they grew in;
 //! and the selling point takes them from there, pays, and counts them for their field, as it does for the
 //! robots. All of it happens within a frame, so the player's own bag is never seen with more. Loose
 //! carrots lie where they land until a tool picks them up, and the game saves them.
+//!
+//! What a gift asks for and the fields don't have is made up with new ones, so it always comes in full, and
+//! the rain is all new ones. They count for the player's field like the others: the game stops at its total.
 
 use super::tools::{tool, HANDS};
 use super::{field, its, money, player, taking, Scene};
@@ -49,6 +52,14 @@ impl Bag {
         Ok(())
     }
 
+    /// Puts so many new ones in, as if they had grown in a field.
+    fn add(&self, count: i32, field: i32) -> Result<(), String> {
+        let mut now = self.count()? + count;
+        its!(self.carrots, "set_Value", 1)?.call(self.carrots, &mut [arg(&mut now)])?;
+        count_for(self.by_field()?, field, count);
+        Ok(())
+    }
+
     /// Takes so many out: how many there were, and an int[] with the id of the field each one grew in.
     fn take(&self, mut count: i32) -> Result<(i32, Obj), String> {
         let mut fields: Obj = null_mut();
@@ -59,12 +70,21 @@ impl Bag {
         Ok((taken, fields))
     }
 
+    /// How many of them grew in each field: an int[] by the field's id.
+    fn by_field(&self) -> Result<Obj, String> {
+        Ok(class_field!("QuadrillionCarrots", "Inventory", "<CarrotsByField>k__BackingField")?.get(self.inventory))
+    }
+
     /// An int[] of our own to fill in, with a place for each field: a copy of the bag's.
     fn numbers(&self) -> Result<Obj, String> {
-        let live: Obj =
-            class_field!("QuadrillionCarrots", "Inventory", "<CarrotsByField>k__BackingField")?.get(self.inventory);
-        method!("System", "Array", "Clone", 0)?.call(live, &mut [])
+        method!("System", "Array", "Clone", 0)?.call(self.by_field()?, &mut [])
     }
+}
+
+/// Counts so many more for a field, in an int[] by the field's id.
+fn count_for(by_field: Obj, field: i32, count: i32) {
+    let place = usize::try_from(field).ok().and_then(|id| unsafe { ints(by_field) }.get_mut(id));
+    place.into_iter().for_each(|of_field| *of_field += count);
 }
 
 /// An int[]'s numbers, good within the frame.
@@ -153,10 +173,13 @@ struct Moving {
     // From the field to the selling point, and from there back onto the field
     selling: i32,
     back: i32,
+    // Out of the sky, and how many of them at once
+    raining: i32,
+    heavy: i32,
     // Game time of the next batch
     next: f64,
-    // Batches in a row that found none to sell
-    empty: u32,
+    // Tries in a row that found hardly any to sell
+    poor: u32,
 }
 
 thread_local! {
@@ -173,18 +196,15 @@ fn moving<T>(scene: &Scene, change: impl FnOnce(&mut Moving) -> T) -> T {
     })
 }
 
-/// Sends so many carrots from the field to the nearest selling point.
+/// Sends so many carrots from the field to the nearest selling point, and new ones for what it doesn't have.
 pub fn to_sell(scene: &Scene, amount: i32) -> Done {
     let feet = player::feet(scene.player)?;
     if selling_point(scene, feet)?.is_none() {
         return Err(not_now("The player has no selling point yet."));
     }
-    if field::with_carrots(scene, feet)?.is_none() {
-        return Err(not_now("There are no carrots left in the open fields."));
-    }
     moving(scene, |moving| {
         moving.selling = moving.selling.saturating_add(amount);
-        moving.empty = 0;
+        moving.poor = 0;
     });
     Ok(())
 }
@@ -200,18 +220,40 @@ pub fn back(scene: &Scene, amount: i32) -> Done {
     Ok(())
 }
 
+/// So many new carrots rain down around the player, to be picked up.
+pub fn rain(scene: &Scene, amount: i32) -> Done {
+    if field::here(scene, player::feet(scene.player)?)?.is_none() {
+        return Err(not_now("The player has no open field yet."));
+    }
+    moving(scene, |moving| {
+        moving.raining = moving.raining.saturating_add(amount);
+        moving.heavy = heavy(moving.raining);
+    });
+    Ok(())
+}
+
+// The batches a rain takes, so 20 seconds, unless it's a drizzle or more than the game can take at once
+const SHOWER: i32 = 167;
+const DRIZZLE: i32 = 3;
+
+/// How many carrots a rain drops at once.
+fn heavy(raining: i32) -> i32 {
+    (raining / SHOWER).clamp(DRIZZLE, BATCH)
+}
+
 // Seconds between batches, and the most carrots in one
 const BEAT: f64 = 0.12;
 const BATCH: i32 = 250;
 // Metres around a spot of the field that a batch comes from
 const REACH: f32 = 6.0;
-// Batches that find nothing before the field counts as empty: its last few carrots may be anywhere
-const GIVE_UP: u32 = 60;
+// Tries that find less than a tenth of what they look for, before new carrots make up the rest: a field's last
+// few may be anywhere
+const TRIES: u32 = 8;
 
 /// The next batches, on every frame while there are any. One that fails ends them all: tried again, it
 /// would go on taking carrots out of the count without dropping them.
 pub fn tick() -> Result<(), String> {
-    if MOVING.with_borrow(|moving| moving.selling <= 0 && moving.back <= 0) {
+    if MOVING.with_borrow(|moving| moving.selling <= 0 && moving.back <= 0 && moving.raining <= 0) {
         return Ok(());
     }
     move_some().inspect_err(|_| {
@@ -225,20 +267,27 @@ fn move_some() -> Result<(), String> {
         return Ok(());
     };
     let now = f64::from(unity::time()?);
-    let (selling, back, next) = moving(&scene, |moving| (moving.selling, moving.back, moving.next));
+    let (selling, back, falling, next) =
+        moving(&scene, |moving| (moving.selling, moving.back, moving.raining.min(moving.heavy), moving.next));
     if scene.blocked()? || now < next {
         return Ok(());
     }
     moving(&scene, |moving| moving.next = now + BEAT);
     if selling > 0 {
-        let sold = sell_some(&scene, selling.min(BATCH))?;
-        moving(&scene, |moving| {
+        let wanted = selling.min(BATCH);
+        let sold = sell_some(&scene, wanted)?;
+        let short = moving(&scene, |moving| {
             moving.selling -= sold;
-            moving.empty = if sold > 0 { 0 } else { moving.empty + 1 };
-            if moving.empty > GIVE_UP {
-                moving.selling = 0;
+            moving.poor = if sold * 10 >= wanted { 0 } else { moving.poor + 1 };
+            if moving.poor < TRIES {
+                0
+            } else {
+                std::mem::take(&mut moving.selling)
             }
         });
+        if short > 0 {
+            sell_new(&scene, short)?;
+        }
     }
     if back > 0 {
         let came = bring_back(&scene, back.min(BATCH))?;
@@ -250,6 +299,10 @@ fn move_some() -> Result<(), String> {
             }
         });
     }
+    if falling > 0 {
+        rain_some(&scene, falling)?;
+        moving(&scene, |moving| moving.raining -= falling);
+    }
     Ok(())
 }
 
@@ -257,7 +310,7 @@ fn move_some() -> Result<(), String> {
 fn sell_some(scene: &Scene, count: i32) -> Result<i32, String> {
     let feet = player::feet(scene.player)?;
     let Some(point) = selling_point(scene, feet)? else { return Ok(0) };
-    let Some(here) = field::with_carrots(scene, feet)? else { return Ok(0) };
+    let Some(here) = field::to_take_from(scene, feet)? else { return Ok(0) };
     let mut at = feet;
     let mut came = if field::contains(here, feet)? { pull(scene, feet, REACH, count)? } else { 0 };
     if came == 0 {
@@ -279,6 +332,18 @@ fn sell_some(scene: &Scene, count: i32) -> Result<i32, String> {
     Ok(count)
 }
 
+/// Sells so many new carrots, all at once: the game shows a sale's first few only.
+fn sell_new(scene: &Scene, count: i32) -> Result<(), String> {
+    let feet = player::feet(scene.player)?;
+    let Some(point) = selling_point(scene, feet)? else { return Ok(()) };
+    let by_field = Bag::of(scene)?.numbers()?;
+    unsafe { ints(by_field) }.fill(0);
+    if let Some(here) = field::with_carrots(scene, feet)? {
+        count_for(by_field, field::id(here)?, count);
+    }
+    sell(point, feet.add(UP), count, by_field)
+}
+
 // Carrots that fall at one spot of the field, from how high, and how far they scatter (metres per second)
 const HEAP: i32 = 10;
 const HEIGHT: f32 = 4.0;
@@ -286,43 +351,80 @@ const SCATTER: f32 = 2.0;
 // How fast a loose carrot turns, as an exploding one makes them
 const TURN: f32 = 10.0;
 
-/// Drops up to so many sold carrots all over their field: how many.
-fn bring_back(scene: &Scene, count: i32) -> Result<i32, String> {
-    let feet = player::feet(scene.player)?;
-    let Some(here) = field::with_sold(scene, feet)? else { return Ok(0) };
+/// What drops a heap of a field's carrots at a place, so many of them: they scatter, and lie where they land.
+fn dropper(scene: &Scene, field: i32) -> Result<impl Fn(Vec3, i32) -> Result<(), String>, String> {
     let carrots: Obj = its!(scene.world, "<Carrots>k__BackingField")?.get(scene.world);
     let drop = taking!(carrots, "Vector3", "Vector3", "Int32", "Single", "Single", "Single", "Int32[]")?;
     // The field each of them grew in, for as many as there are fields: more than a heap
     let fields = Bag::of(scene)?.numbers()?;
-    unsafe { ints(fields) }.fill(field::id(here)?);
-    let heap = HEAP.min(array_len(fields) as i32);
-    let mut came = 0;
-    while came < count {
-        let Some(spot) = field::spot_in(here, feet)? else { break };
-        let mut some = field::unsell(here, heap.min(count - came))?;
-        if some == 0 {
-            break;
-        }
-        came += some;
+    unsafe { ints(fields) }.fill(field);
+    Ok(move |mut from: Vec3, mut count: i32| {
         drop.call(
             carrots,
             &mut [
-                arg(&mut spot.add(UP.scale(HEIGHT))),
+                arg(&mut from),
                 arg(&mut player::any_way()),
-                arg(&mut some),
+                arg(&mut count),
                 arg(&mut { SCATTER }),
                 arg(&mut 0f32),
                 arg(&mut { TURN }),
                 fields,
             ],
         )?;
+        Ok(())
+    })
+}
+
+/// Drops up to so many sold carrots all over their field: how many.
+fn bring_back(scene: &Scene, count: i32) -> Result<i32, String> {
+    let feet = player::feet(scene.player)?;
+    let Some(here) = field::with_sold(scene, feet)? else { return Ok(0) };
+    let drop = dropper(scene, field::id(here)?)?;
+    let mut came = 0;
+    while came < count {
+        let Some(spot) = field::spot_in(here, feet)? else { break };
+        let some = field::unsell(here, HEAP.min(count - came))?;
+        if some == 0 {
+            break;
+        }
+        came += some;
+        drop(spot.add(UP.scale(HEIGHT)), some)?;
     }
     money::refund(scene, came)?;
     field::redraw(here)?;
     Ok(came)
 }
 
-/// Fills the bag from the field: `busy` while it's more than half full, so gifts wait for room.
+// Metres around the player that it rains, and how high it starts. The places a batch falls at
+const RAIN: f32 = 9.0;
+const SKY: f32 = 12.0;
+const PLACES: i32 = 25;
+// Over the player's head, and how much higher or lower than their feet the ground may be
+const HEAD: f32 = 2.2;
+const STEP: f32 = 4.0;
+
+/// Drops so many new carrots around the player.
+fn rain_some(scene: &Scene, count: i32) -> Result<(), String> {
+    let feet = player::feet(scene.player)?;
+    let Some(here) = field::here(scene, feet)? else { return Ok(()) };
+    let drop = dropper(scene, field::id(here)?)?;
+    let mut left = count;
+    while left > 0 {
+        let some = (count / PLACES).clamp(1, HEAP).min(left);
+        left -= some;
+        let (x, z) = unity::inside_unit_circle();
+        let over = feet.add(Vec3::new(x * RAIN, STEP, z * RAIN));
+        // Off a ledge or inside a wall, it falls on the player instead
+        let ground = unity::raycast_solid(over, UP.scale(-1.0), 2.0 * STEP)?.unwrap_or(feet);
+        let head = ground.add(UP.scale(HEAD));
+        let roof = unity::raycast_solid(head, UP, SKY)?.map(|roof| roof.sub(UP.scale(0.5)));
+        drop(roof.unwrap_or(head.add(UP.scale(SKY))), some)?;
+    }
+    Ok(())
+}
+
+/// Fills the bag from the field, and with new ones for what it doesn't have: `busy` while it's more than half
+/// full, so gifts wait for room.
 pub fn fill_bag(scene: &Scene) -> Done {
     let bag = Bag::of(scene)?;
     let (count, size) = (bag.count()?, bag.size()?);
@@ -330,17 +432,17 @@ pub fn fill_bag(scene: &Scene) -> Done {
         return Err(busy("The bag is more than half full."));
     }
     let feet = player::feet(scene.player)?;
-    let here = field::with_carrots(scene, feet)?.ok_or_else(|| not_now("There are no carrots left."))?;
+    let here = field::to_take_from(scene, feet)?.ok_or_else(|| not_now("There's no open field."))?;
     let mut room = size - count;
-    for _ in 0..12 {
+    for _ in 0..TRIES {
         if room <= 0 {
-            break;
+            return Ok(());
         }
         if let Some(spot) = field::spot_in(here, feet)? {
             room -= pull(scene, spot, REACH, room)?;
         }
     }
-    Ok(())
+    Ok(bag.add(room.max(0), field::id(here)?)?)
 }
 
 // The ways a burst goes, all around the player. Metres per second out and up, and the metres around the
@@ -396,7 +498,15 @@ pub fn burst_bag(scene: &Scene) -> Done {
 
 #[cfg(test)]
 mod tests {
-    use super::tally;
+    use super::{heavy, tally};
+
+    #[test]
+    fn a_rain_lasts_20_seconds_unless_its_a_drizzle_or_too_much() {
+        assert_eq!(heavy(20), 3);
+        assert_eq!(heavy(1_000), 5);
+        assert_eq!(heavy(10_000), 59);
+        assert_eq!(heavy(i32::MAX), 250);
+    }
 
     #[test]
     fn carrots_are_counted_for_the_fields_they_grew_in() {

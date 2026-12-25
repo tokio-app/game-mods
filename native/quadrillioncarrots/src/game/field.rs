@@ -5,16 +5,21 @@ use tokio_mod_core::runtime::{arg, array_items, field, list_items, method, unbox
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 /// The field the player is in, or the nearest one they may enter.
-fn here(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+pub fn here(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
     nearest(scene, feet, |_| Ok(true))
 }
 
-/// The same, among the fields that still have carrots.
+/// The same, among the fields whose carrots aren't all sold.
 pub fn with_carrots(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
     nearest(scene, feet, |one| Ok(sold(one)? < total(one)?))
 }
 
-/// The same, among the fields whose carrots are partly sold: a finished one gave its reward, and stays so.
+/// The field to take carrots from: one that still has some, or any, for the ones lying around it.
+pub fn to_take_from(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
+    Ok(with_carrots(scene, feet)?.or(here(scene, feet)?))
+}
+
+/// The same as `here`, among the fields whose carrots are partly sold: a finished one gave its reward, and stays so.
 pub fn with_sold(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
     nearest(scene, feet, |one| Ok((1..total(one)?).contains(&sold(one)?)))
 }
