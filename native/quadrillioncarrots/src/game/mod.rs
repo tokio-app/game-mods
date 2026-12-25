@@ -6,11 +6,15 @@
 //! update. It leaves fields, properties, Unity's messages and the movement library (ECM2) alone, so
 //! those are what the mod goes by. A renamed method is found by what it takes, only when it's the one.
 
+mod bag;
 mod carrots;
+mod coming;
 mod creatures;
 mod field;
 mod money;
 mod player;
+mod robots;
+mod saved;
 mod timed;
 mod tools;
 mod view;
@@ -49,16 +53,22 @@ pub(crate) use taking;
 /// Each action id, and whether it takes an amount. The timed effects follow (`catalog`).
 const ACTIONS: &[(&str, bool)] = &[
     ("carrots", true),
-    ("carrots_back", true),
     ("carrot_rain", true),
+    ("carrot_burst", true),
     ("fill_bag", false),
     ("burst_bag", false),
-    ("exploding_carrot", false),
-    ("mandrake", false),
-    ("air_strike", false),
-    ("random_tool", false),
+    ("bag_up", true),
+    ("bag_down", true),
+    ("give_coins", true),
+    ("steal_coins", true),
     ("cash", true),
     ("robbery", true),
+    ("robots", true),
+    ("robot_lend", true),
+    ("exploding_carrot", true),
+    ("mandrake", false),
+    ("air_strike", true),
+    ("random_tool", false),
     ("launch", false),
     ("push", false),
     ("bonk", false),
@@ -69,8 +79,7 @@ const ACTIONS: &[(&str, bool)] = &[
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
-    let tools = tools::actions().map(|id| (id, false));
-    ACTIONS.iter().copied().chain(tools).chain(timed::EFFECTS.iter().map(|e| (e.id, true))).collect()
+    ACTIONS.iter().copied().chain(tools::actions()).chain(timed::EFFECTS.iter().map(|e| (e.id, true))).collect()
 }
 
 /// Runs one request.
@@ -91,13 +100,19 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
     let (id, amount) = (request.action.as_str(), request.amount);
     match id {
         "carrots" => carrots::to_sell(scene, amount),
-        "carrots_back" => carrots::back(scene, amount),
         "carrot_rain" => carrots::rain(scene, amount),
+        "carrot_burst" => carrots::burst(scene, amount),
         "fill_bag" => carrots::fill_bag(scene),
         "burst_bag" => carrots::burst_bag(scene),
-        "exploding_carrot" => creatures::exploding_carrot(scene),
+        "bag_up" => timed::room(scene, amount),
+        "bag_down" => timed::room(scene, -amount),
+        "give_coins" => money::give(scene, amount),
+        "steal_coins" => money::steal(scene, amount),
+        "robots" => robots::give(scene, amount),
+        "robot_lend" => robots::lend(scene, amount),
+        "exploding_carrot" => creatures::exploding_carrots(scene, amount),
         "mandrake" => creatures::mandrake(scene),
-        "air_strike" => tools::air_strike(scene),
+        "air_strike" => tools::air_strikes(scene, amount),
         "random_tool" => tools::random_tool(scene),
         "cash" => money::cash(scene, amount),
         "robbery" => money::robbery(scene, amount),
@@ -107,7 +122,7 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
         "spin" => timed::spin(scene),
         "teleport" => player::teleport(scene),
         "to_start" => player::to_start(scene),
-        _ if tools::start(scene, id)? => Ok(()),
+        _ if tools::start(scene, id, amount)? => Ok(()),
         _ => timed::start(scene, id, amount),
     }
 }
@@ -122,6 +137,8 @@ pub fn tick(_: Obj) {
     static TIMED: Once = Once::new();
     static CARROTS: Once = Once::new();
     static CREATURES: Once = Once::new();
+    static TOOLS: Once = Once::new();
+    static ROBOTS: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = loaded() {
         LOADED.log(&format!("A save just loaded: {e}"));
@@ -135,6 +152,12 @@ pub fn tick(_: Obj) {
     if let Err(e) = creatures::tick() {
         CREATURES.log(&format!("Creatures: {e}"));
     }
+    if let Err(e) = tools::tick() {
+        TOOLS.log(&format!("Tools: {e}"));
+    }
+    if let Err(e) = robots::tick() {
+        ROBOTS.log(&format!("Robots: {e}"));
+    }
 }
 
 /// Once per loaded save: takes out what viewers' things left in it.
@@ -146,7 +169,9 @@ fn loaded() -> Result<(), String> {
     let scene = Scene::find()?;
     let world = scene.as_ref().map_or(0, |scene| scene.world as usize);
     let new = WORLD.replace(world) != world;
-    scene.filter(|_| new).map_or(Ok(()), |scene| creatures::forget(&scene).and(tools::loaded(&scene)))
+    scene
+        .filter(|_| new)
+        .map_or(Ok(()), |scene| creatures::forget(&scene).and(robots::forget(&scene)).and(tools::loaded(&scene)))
 }
 
 /// After the game read the player's input, on every frame they're in the world.

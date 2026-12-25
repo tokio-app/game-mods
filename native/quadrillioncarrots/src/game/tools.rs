@@ -1,16 +1,19 @@
 //! The game's tools: which ones the player has, as viewers have it, and what one of them does to the player.
 //!
-//! What viewers hand over or take away lasts until the save is loaded again. The game saves what's unlocked,
-//! so ours is over it only while the game reads which tool the player picks and while each tool has its frame
-//! (`lend`, `take_back`): what they bought stays theirs, and nothing is bought for them. Most tools in hand
-//! work unlocked or not. The beacon doesn't.
+//! What viewers hand over or take away lasts until the save is loaded again, or for some seconds, after which
+//! the player has what they had. The game saves what's unlocked, so ours is over it only while the game reads
+//! which tool the player picks and while each tool has its frame (`lend`, `take_back`): what they bought stays
+//! theirs, and nothing is bought for them. Most tools in hand work unlocked or not. The beacon doesn't.
 
+use super::coming::Coming;
 use super::timed::{self, On};
 use super::{its, player, taking, Scene};
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use std::sync::OnceLock;
 use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
 use tokio_mod_core::runtime::{arg, array_get, array_len, class, field, list_items, method, string, Class, Field, Obj};
+use tokio_mod_core::timer::Timer;
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 // The game's ToolType
@@ -18,55 +21,127 @@ pub const HANDS: i32 = 0;
 const AIR_STRIKE: i32 = 4;
 const BEACON: i32 = 8;
 
-/// A tool viewers hand over and take away, and the actions that do.
-struct Lent {
-    kind: i32,
-    on: &'static str,
-    off: &'static str,
-}
-
-const LENT: [Lent; 7] = [
-    Lent { kind: 1, on: "fork_on", off: "fork_off" },
-    Lent { kind: 6, on: "rake_on", off: "rake_off" },
-    Lent { kind: 2, on: "vacuum_on", off: "vacuum_off" },
-    Lent { kind: 3, on: "grenades_on", off: "grenades_off" },
-    Lent { kind: 7, on: "boomerang_on", off: "boomerang_off" },
-    Lent { kind: AIR_STRIKE, on: "air_strike_on", off: "air_strike_off" },
-    Lent { kind: BEACON, on: "beacon_on", off: "beacon_off" },
+/// The tools viewers hand over and take away: the game's type of each, and what its actions start with.
+const LENT: [(i32, &str); 7] = [
+    (1, "fork"),
+    (6, "rake"),
+    (2, "vacuum"),
+    (3, "grenades"),
+    (7, "boomerang"),
+    (AIR_STRIKE, "air_strike"),
+    (BEACON, "beacon"),
 ];
 
-/// What viewers said last about each of them.
-type Each = [Option<bool>; LENT.len()];
+/// How each tool's actions end: whether it's handed over, and whether only for some seconds.
+const WAYS: [(&str, bool, bool); 4] =
+    [("_on", true, false), ("_off", false, false), ("_lend", true, true), ("_take", false, true)];
+
+/// What viewers said last about a tool: that the player has it, or not.
+#[derive(Clone, Copy, Debug, Default)]
+struct Said {
+    // Until the save is loaded again
+    kept: Option<bool>,
+    // For now, and until when
+    for_now: Option<bool>,
+    until: Timer,
+}
+
+type Each = [Said; LENT.len()];
 
 thread_local! {
     // In one world, compared only: loaded again, the player has what they bought
-    static SAID: RefCell<(usize, Each)> = const { RefCell::new((0, [None; LENT.len()])) };
+    static SAID: RefCell<(usize, Each)> = RefCell::default();
+    // Air strikes still to come
+    static COMING: RefCell<Coming> = const { RefCell::new(Coming::NONE) };
     // The tools whose lock is ours while the game looks at it, and what it was
     static OURS: RefCell<Vec<(Obj, u8)>> = const { RefCell::new(Vec::new()) };
 }
 
-pub fn actions() -> impl Iterator<Item = &'static str> {
-    LENT.iter().flat_map(|lent| [lent.on, lent.off])
+/// The actions that hand a tool over or take it away, and whether each takes an amount: its seconds.
+pub fn actions() -> Vec<(&'static str, bool)> {
+    static IDS: OnceLock<Vec<(String, bool)>> = OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        LENT.iter().flat_map(|(_, tool)| WAYS.map(|(end, _, timed)| (format!("{tool}{end}"), timed))).collect()
+    });
+    ids.iter().map(|(id, timed)| (id.as_str(), *timed)).collect()
 }
 
 /// Runs one of `actions`. False when the id is none of them.
-pub fn start(scene: &Scene, id: &str) -> Result<bool, Reply> {
-    let Some(index) = LENT.iter().position(|lent| lent.on == id || lent.off == id) else { return Ok(false) };
-    let (kind, on) = (LENT[index].kind, LENT[index].on == id);
-    if has(tool(scene, kind)?, &said(scene))? == on {
+pub fn start(scene: &Scene, id: &str, seconds: i32) -> Result<bool, Reply> {
+    let Some(at) = actions().iter().position(|(action, _)| *action == id) else { return Ok(false) };
+    let ((kind, _), (_, on, timed)) = (LENT[at / WAYS.len()], WAYS[at % WAYS.len()]);
+    let mut each = said(scene);
+    let has = has(tool(scene, kind)?, &each)?;
+    let said = &mut each[at / WAYS.len()];
+    // Lent for now, it can still be handed over for good; lent again, it stays longer
+    if has == on && (if timed { said.for_now != Some(on) } else { said.for_now.is_none() }) {
         return Err(not_now(if on { "The player has it already." } else { "The player doesn't have it." }));
     }
-    SAID.with_borrow_mut(|(_, each)| each[index] = Some(on));
-    if !on && self::kind(in_hand(scene)?)? == kind {
+    said.say(on, timed.then_some((f64::from(unity::time()?), f64::from(seconds))));
+    SAID.with_borrow_mut(|(_, all)| *all = each);
+    settle(scene)?;
+    if on {
+        select(scene, kind)?;
+    }
+    Ok(true)
+}
+
+impl Said {
+    /// From now on, or for so many seconds from `now`: more of the same add to them.
+    fn say(&mut self, on: bool, seconds: Option<(f64, f64)>) {
+        let Some((now, seconds)) = seconds else {
+            *self = Said { kept: Some(on), ..Said::default() };
+            return;
+        };
+        if self.for_now != Some(on) {
+            *self = Said { kept: self.kept, for_now: Some(on), until: Timer::default() };
+        }
+        self.until.add(now, seconds);
+    }
+
+    /// Whether what was said for now is over, once.
+    fn over(&mut self, now: f64) -> bool {
+        let over = self.until.ended(now);
+        if over {
+            self.for_now = None;
+        }
+        over
+    }
+}
+
+/// On every frame: ends what viewers said for now, and sends the next air strike.
+pub fn tick() -> Result<(), String> {
+    let running = SAID.with_borrow(|(_, each)| each.iter().any(|said| said.until.on()));
+    let coming = !COMING.with_borrow(Coming::idle);
+    if !running && !coming {
+        return Ok(());
+    }
+    let Some(scene) = Scene::find()? else { return Ok(()) };
+    if running {
+        let now = f64::from(unity::time()?);
+        let mut each = said(&scene);
+        let mut over = false;
+        for said in &mut each {
+            over |= said.over(now);
+        }
+        if over {
+            SAID.with_borrow_mut(|(_, all)| *all = each);
+            settle(&scene)?;
+        }
+    }
+    if coming && COMING.with_borrow_mut(|coming| coming.due(&scene, STRIKES))? && !air_strike(&scene)? {
+        COMING.with_borrow_mut(Coming::later);
+    }
+    Ok(())
+}
+
+/// Has the player's hands, their tool bar and the field match what viewers said.
+fn settle(scene: &Scene) -> Result<(), String> {
+    if !has(in_hand(scene)?, &said(scene))? {
         select(scene, HANDS)?;
     }
     show(scene, timed::is_on("bare_hands"))?;
-    if on {
-        select(scene, kind)?;
-    } else {
-        beacon_away(scene)?;
-    }
-    Ok(true)
+    beacon_away(scene)
 }
 
 /// Shows the tools the player has, as viewers left them, in the game's tool bar. It has a slot for every
@@ -119,7 +194,7 @@ fn has(tool: Obj, each: &Each) -> Result<bool, String> {
 }
 
 fn ours(kind: i32, each: &Each) -> Option<bool> {
-    LENT.iter().zip(each).find(|(lent, _)| lent.kind == kind).and_then(|(_, on)| *on)
+    LENT.iter().zip(each).find(|((lent, _), _)| *lent == kind).and_then(|(_, said)| said.for_now.or(said.kept))
 }
 
 fn unlocked() -> Result<Field, String> {
@@ -134,7 +209,7 @@ pub fn picking(selector: Obj) -> Result<(), String> {
 /// Has the game see the player's tools as viewers left them, and none with bare hands, until `take_back`.
 pub fn lend(tools: &[Obj]) -> Result<(), String> {
     let bare = timed::is_on("bare_hands");
-    if !bare && SAID.with_borrow(|(_, each)| each.iter().all(Option::is_none)) {
+    if !bare && SAID.with_borrow(|(_, each)| each.iter().all(|said| said.for_now.or(said.kept).is_none())) {
         return Ok(());
     }
     let Some(scene) = Scene::find()? else { return Ok(()) };
@@ -202,11 +277,7 @@ fn select(scene: &Scene, wanted: i32) -> Result<(), String> {
 /// Once a save is loaded: the game puts the tool it was saved with in the player's hands, and it may be one
 /// viewers had given them. It checks that the player bought the beacon before it puts one back.
 pub fn loaded(scene: &Scene) -> Result<(), String> {
-    if has(in_hand(scene)?, &said(scene))? {
-        Ok(())
-    } else {
-        select(scene, HANDS)
-    }
+    settle(scene)
 }
 
 /// Takes the beacon off the field if viewers took the tool away. The game only ever moves one, so the robots
@@ -291,17 +362,33 @@ const SKY: f32 = 80.0;
 // hit walls nobody sees, high up: ours fall straight down
 const FORWARD: f32 = 0.0;
 
-/// A plane bombs the ground the player stands on, with the game's own air strike: the bombs throw the
-/// player, and carrots out of the ground.
-pub fn air_strike(scene: &Scene) -> Done {
+// Seconds between air strikes, for a gift that sends several
+const STRIKES: f64 = 0.8;
+
+/// So many planes bomb the ground the player stands on, one after the other.
+pub fn air_strikes(scene: &Scene, count: i32) -> Done {
+    if roofed(player::feet(scene.player)?)? {
+        return Err(busy("There's a roof over the player."));
+    }
+    COMING.with_borrow_mut(|coming| coming.add(scene, count));
+    Ok(())
+}
+
+/// Whether the bombs would go off on a roof.
+fn roofed(feet: Vec3) -> Result<bool, String> {
+    Ok(unity::raycast_solid(feet.add(UP.scale(2.0)), UP, SKY)?.is_some())
+}
+
+/// The next plane, with the game's own air strike: the bombs throw the player, and carrots out of the ground.
+/// False under a roof.
+fn air_strike(scene: &Scene) -> Result<bool, String> {
     let feet = player::feet(scene.player)?;
+    if roofed(feet)? {
+        return Ok(false);
+    }
     let strike = tool(scene, AIR_STRIKE)?;
     let number = |name: &str| Class::of(strike).field(name).map(|field| field.get::<f32>(strike));
     let object = |name: &str| Class::of(strike).field(name).map(|field| field.get::<Obj>(strike));
-    // The bombs would go off on the roof
-    if unity::raycast_solid(feet.add(UP.scale(2.0)), UP, SKY)?.is_some() {
-        return Err(busy("There's a roof over the player."));
-    }
     let plane = class!("UnityEngine", "GameObject")?.new_object();
     method!("UnityEngine", "GameObject", ".ctor", 1, "String")?.call(plane, &mut [string("Tokio's air strike")])?;
     let run = method!("UnityEngine", "GameObject", "AddComponent", 1, "Type")?
@@ -354,7 +441,7 @@ pub fn air_strike(scene: &Scene) -> Done {
             object("_activationSound")?,
         ],
     )?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -365,10 +452,34 @@ mod tests {
     fn what_viewers_said_is_about_their_tools_only() {
         let mut each = Each::default();
         assert_eq!(ours(1, &each), None);
-        each[LENT.iter().position(|lent| lent.on == "fork_on").unwrap()] = Some(false);
+        each[0].say(false, None);
         assert_eq!(ours(1, &each), Some(false));
         assert_eq!(ours(2, &each), None);
         // Nobody takes the player's hands
-        assert_eq!(ours(HANDS, &[Some(false); LENT.len()]), None);
+        assert_eq!(ours(HANDS, &[Said { kept: Some(false), ..Said::default() }; LENT.len()]), None);
+    }
+
+    #[test]
+    fn whats_said_for_now_goes_over_the_rest_until_its_over() {
+        let mut each = Each::default();
+        each[0].say(true, None);
+        each[0].say(false, Some((100.0, 10.0)));
+        assert_eq!(ours(1, &each), Some(false));
+        // More of the same add their seconds
+        each[0].say(false, Some((105.0, 10.0)));
+        assert!(!each[0].over(119.0));
+        assert!(each[0].over(120.0));
+        assert_eq!(ours(1, &each), Some(true));
+        // The other way starts over
+        each[0].say(false, Some((200.0, 100.0)));
+        each[0].say(true, Some((210.0, 5.0)));
+        assert!(each[0].over(215.0));
+    }
+
+    #[test]
+    fn each_tool_has_its_four_actions() {
+        let actions = actions();
+        assert_eq!(actions.len(), 28);
+        assert!(actions.contains(&("fork_on", false)) && actions.contains(&("beacon_take", true)));
     }
 }

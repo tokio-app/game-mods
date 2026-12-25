@@ -9,9 +9,9 @@ Quadrillion Carrots (Steam 5152560, `Quadrillion_Carrots.exe`; Unity 6000.6 on I
 
 ## What's decided
 
-- The carrots work as One Million Coins' coins do (the user's call): `carrots` from the field to the selling point, `carrots_back` onto the field. No caps, the rain included (the user's call).
-- What the field can't give is made up with new carrots, and `carrot_rain` is all new ones (the user's call): a gift never falls short.
-- Viewers switch the tools on and off, one action each, and the tool bar shows it (the user's calls). It lasts until the save is loaded again, and nothing of it is saved.
+- `carrots` go to the selling point, the ones lying around first, and new ones make up what's missing: a gift never falls short. There's no action that puts sold carrots back: the rain, all over the field, and the burst, at the player, bring new ones. No caps (all the user's calls).
+- Coins by number and by percentage, an action each (the user's call).
+- Viewers give and take the tools, the bag's room and robots, for good or for some seconds, and the tool bar shows it (the user's calls). "For good" ends when the save is loaded again, and nothing of it is saved.
 - Low gravity also jumps three times as high, and the blackout is as dark as black fog (the user's calls).
 - **The game ships an anti-cheat (Code Stage's ACTk) and an obfuscator, and encrypts its `global-metadata.dat`.** The mod decrypts nothing, leaves the anti-cheat on and writes protected numbers through the game's own setters (`set_Value`). If the anti-cheat ever objects to it, stop and tell the user.
 
@@ -21,9 +21,12 @@ Quadrillion Carrots (Steam 5152560, `Quadrillion_Carrots.exe`; Unity 6000.6 on I
 - Unity 6000.6 keeps a message's code from its first call: a hook put in later is never called, so all five go in at `start`.
 - `Game.World` is there during the main menu's background too; `<IsLoaded>` says a save is being played. The game saves every three minutes, and not when it closes.
 - Loose carrots are drawn like planted ones, by chunks of 10 metres. Each has the id of the field it grew in, and a sale counts it there: `Field` stops at its `Total`. What falls into the selling point is sold.
-- `Field._target` is how many are sold. `<Collected>` and `_collectedSmooth` climb to it by themselves and never come down, so `unsell` lowers all three and `redraw` raises `OnProgressChanged`.
+- `Field._target` is how many of a field's carrots are sold. The number on the screen climbs to it by itself.
+- Loose carrots land on rocks and ledges too, up to 20 metres over the ground. A patch's `RenderBounds` says how high its own go, its `Bounds` don't.
+- The world makes new robots with the function its save uses (a place, a turn, an id, a `RobotType`), and they work once `Purchase` was called. A carrier has nothing to do without a collector's boxes, so robots come as a team, in turn.
 - `_isUnlocked` says a tool was bought, and it's saved. Most tools in hand don't look at it; the beacon does, on every click. So ours is over it only while the game reads the player's pick and during each tool's own frame (`lend`, `take_back`).
-- The save keeps its own lists of creatures by id (`WorldSave.ExplosiveCarrots`, `.Mandragoras`), apart from the world's. Ours start with `tokio-`, the game doesn't bring them back on load, and `forget` takes them out of both.
+- The save keeps its own lists by id (`WorldSave.ExplosiveCarrots`, `.Mandragoras`, `.Robots`, `.PurchasedRobots`), apart from the world's. Ours start with `tokio-` (`saved.rs`). The game doesn't bring our creatures back on load, but it does our robots, so `robots::forget` sends them away too.
+- `Statistics._isRecording` off keeps `Purchase` from counting a robot as recruited: off while we call it.
 
 ## Traps
 

@@ -1,7 +1,7 @@
 //! The carrot fields, and where their ground is: the game outlines each with polygons (PolygonArea).
 
 use super::{its, Scene};
-use tokio_mod_core::runtime::{arg, array_items, field, list_items, method, unbox, Class, Obj};
+use tokio_mod_core::runtime::{arg, array_items, field, list_items, method, unbox, Obj};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 /// The field the player is in, or the nearest one they may enter.
@@ -19,11 +19,6 @@ pub fn to_take_from(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
     Ok(with_carrots(scene, feet)?.or(here(scene, feet)?))
 }
 
-/// The same as `here`, among the fields whose carrots are partly sold: a finished one gave its reward, and stays so.
-pub fn with_sold(scene: &Scene, feet: Vec3) -> Result<Option<Obj>, String> {
-    nearest(scene, feet, |one| Ok((1..total(one)?).contains(&sold(one)?)))
-}
-
 fn total(field: Obj) -> Result<i32, String> {
     Ok(field!("QuadrillionCarrots", "Field", "<Total>k__BackingField")?.get(field))
 }
@@ -31,29 +26,6 @@ fn total(field: Obj) -> Result<i32, String> {
 /// How many of a field's carrots are sold.
 fn sold(field: Obj) -> Result<i32, String> {
     Ok(field!("QuadrillionCarrots", "Field", "_target")?.get(field))
-}
-
-/// Up to so many of a field's carrots aren't sold after all: how many. The number the game shows climbs
-/// to the count by itself, but never comes down with it.
-pub fn unsell(field: Obj, count: i32) -> Result<i32, String> {
-    let sold = sold(field)?;
-    let count = count.clamp(0, sold.max(0));
-    let left = sold - count;
-    field!("QuadrillionCarrots", "Field", "_target")?.set(field, left);
-    let shown = field!("QuadrillionCarrots", "Field", "<Collected>k__BackingField")?;
-    shown.set(field, shown.get::<i32>(field).min(left));
-    let climbing = field!("QuadrillionCarrots", "Field", "_collectedSmooth")?;
-    climbing.set(field, climbing.get::<f32>(field).min(left as f32));
-    Ok(count)
-}
-
-/// Has the screen show a field's count, as the game does after each sale.
-pub fn redraw(field: Obj) -> Result<(), String> {
-    let changed: Obj = field!("QuadrillionCarrots", "Field", "OnProgressChanged")?.get(field);
-    if !changed.is_null() {
-        Class::of(changed).method("Invoke", 1, &[])?.call(changed, &mut [field])?;
-    }
-    Ok(())
 }
 
 pub fn id(field: Obj) -> Result<i32, String> {
@@ -79,7 +51,8 @@ fn nearest(scene: &Scene, feet: Vec3, fits: impl Fn(Obj) -> Result<bool, String>
     Ok(nearest.map(|(_, one)| one))
 }
 
-const TRIES: u32 = 40;
+// Tries for each spot: a field may fill little of its outline's box
+const TRIES: usize = 10;
 // Of so many spots, the farthest: a field may be 10 metres wide or 150
 const SPOTS: usize = 4;
 // How far over and under the outline the ground is looked for, and how far from it it may be
@@ -123,23 +96,25 @@ pub fn contains(field: Obj, place: Vec3) -> Result<bool, String> {
 
 /// A spot on the ground of a field, away from a place.
 pub fn spot_in(field: Obj, feet: Vec3) -> Result<Option<Vec3>, String> {
+    let far = |spot: &Vec3| spot.sub(feet).flat().sqr_len();
+    Ok(spots(field, SPOTS)?.into_iter().max_by(|a, b| far(a).total_cmp(&far(b))))
+}
+
+/// Up to so many spots on the ground of a field, anywhere in it.
+pub fn spots(field: Obj, count: usize) -> Result<Vec<Vec3>, String> {
     let outlines = outlines(field)?;
     let outlines: Vec<&Vec<Vec3>> = outlines.iter().collect();
-    if outlines.is_empty() {
-        return Ok(None);
-    }
     let mut spots = Vec::new();
-    for _ in 0..TRIES {
+    for _ in 0..if outlines.is_empty() { 0 } else { count * TRIES } {
+        if spots.len() == count {
+            break;
+        }
         let outline = unity::pick(&outlines);
         let Some(at) = within(outline, unity::random(), unity::random()) else { continue };
         let ground = unity::raycast_solid(at.add(UP.scale(OVER)), UP.scale(-1.0), UNDER)?;
         spots.extend(ground.filter(|ground| (ground.y - at.y).abs() < SLOPE));
-        if spots.len() == SPOTS {
-            break;
-        }
     }
-    let far = |spot: &Vec3| spot.sub(feet).flat().sqr_len();
-    Ok(spots.into_iter().max_by(|a, b| far(a).total_cmp(&far(b))))
+    Ok(spots)
 }
 
 /// An area's corners in the world.

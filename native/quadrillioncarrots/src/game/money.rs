@@ -1,5 +1,5 @@
-//! The player's coins. They go up without end as the game goes on, so an amount is a percentage of what
-//! the player has.
+//! The player's coins. They go up without end as the game goes on, so an amount can be a percentage of what
+//! the player has too.
 
 use super::{its, Scene};
 use tokio_mod_core::protocol::{not_now, Done};
@@ -15,11 +15,19 @@ pub fn robbery(scene: &Scene, percent: i32) -> Done {
     change(scene, -f64::from(percent.min(100)))
 }
 
-/// Takes what so many carrots sell for out of the player's pocket, as far as it's there.
-pub fn refund(scene: &Scene, carrots: i32) -> Result<(), String> {
-    let price: f32 = its!(scene.world, "<CarrotSellPrice>k__BackingField")?.get(scene.world);
+/// So many more coins.
+pub fn give(scene: &Scene, more: i32) -> Done {
     let (coins, now) = coins(scene)?;
-    put(coins, (now - f64::from(price) * f64::from(carrots)).max(0.0))
+    Ok(put(coins, now + f64::from(more))?)
+}
+
+/// So many of the player's coins gone, as far as they have them.
+pub fn steal(scene: &Scene, fewer: i32) -> Done {
+    let (coins, now) = coins(scene)?;
+    if now <= 0.0 {
+        return Err(not_now("The player has no coins."));
+    }
+    Ok(put(coins, (now - f64::from(fewer)).max(0.0))?)
 }
 
 fn change(scene: &Scene, percent: f64) -> Done {

@@ -65,3 +65,24 @@ pub fn teleport(scene: &Scene) -> Done {
 pub fn to_start(scene: &Scene) -> Done {
     Ok(send(scene.player, scene.start()?)?)
 }
+
+// How near the player something of ours appears, in metres: seen coming, with time to run
+const NEAREST: f32 = 6.0;
+const FARTHEST: f32 = 9.0;
+const TRIES: u32 = 24;
+// The player's eyes, and how much higher or lower than their feet the ground may be
+const EYES: f32 = 1.6;
+const STEP: f32 = 2.0;
+
+/// Ground near the player, in their sight.
+pub fn near(feet: Vec3) -> Result<Option<Vec3>, String> {
+    let eyes = feet.add(UP.scale(EYES));
+    for _ in 0..TRIES {
+        let over = feet.add(any_way().scale(unity::range(NEAREST, FARTHEST))).add(UP.scale(STEP));
+        let Some(ground) = unity::raycast_solid(over, UP.scale(-1.0), 2.0 * STEP)? else { continue };
+        if unity::linecast(eyes, ground.add(UP.scale(0.5)))?.is_none() {
+            return Ok(Some(ground));
+        }
+    }
+    Ok(None)
+}

@@ -1,6 +1,7 @@
 //! The effects that last some seconds, and the spin. One sent while it runs adds its seconds (a spin,
 //! its turn). They run on game time, so a pause holds them, and go with the world they started in.
 
+use super::bag::Bag;
 use super::player::throw;
 use super::tools::Tools;
 use super::view::View;
@@ -11,7 +12,7 @@ use tokio_mod_core::runtime::{arg, field, method, unbox, unbox_bool, Field, Obj}
 use tokio_mod_core::timer::Timer;
 use tokio_mod_core::unity::{self, Vec3, UP};
 
-/// A number the player moves by, which the game may write anew whenever an upgrade or a setting changes.
+/// A number of the player's, which the game may write anew whenever an upgrade or a setting changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stat {
     Walk,
@@ -24,11 +25,13 @@ enum Stat {
     Brakes,
     Friction,
     Look,
+    /// How many carrots their bag holds.
+    Room,
 }
 
 use Stat::*;
 
-const STATS: [Stat; 9] = [Walk, Crouch, Sprint, Jump, Gravity, Grip, Brakes, Friction, Look];
+const STATS: [Stat; 10] = [Walk, Crouch, Sprint, Jump, Gravity, Grip, Brakes, Friction, Look, Room];
 
 impl Stat {
     /// The field it's kept in. Never the movement library's own getters: gravity's hands back the number
@@ -44,22 +47,34 @@ impl Stat {
             Brakes => field!("ECM2", "Character", "_brakingDecelerationWalking"),
             Friction => field!("ECM2", "Character", "_groundFriction"),
             Look => field!("QuadrillionCarrots", "PlayerCharacter", "LookSensitivity"),
+            Room => Err("The bag keeps its size itself".into()),
         }
     }
 
-    fn get(self, player: Obj) -> Result<f32, String> {
-        let field = self.field()?;
-        Ok(if self == Gravity { field.get::<Vec3>(player).y } else { field.get(player) })
+    fn get(self, scene: &Scene) -> Result<f32, String> {
+        match self {
+            Room => Ok(Bag::of(scene)?.size()? as f32),
+            Gravity => Ok(self.field()?.get::<Vec3>(scene.player).y),
+            _ => Ok(self.field()?.get(scene.player)),
+        }
     }
 
-    fn set(self, player: Obj, value: f32) -> Result<(), String> {
-        let field = self.field()?;
-        if self == Gravity {
-            field.set(player, UP.scale(value));
-        } else {
-            field.set(player, value);
+    fn set(self, scene: &Scene, value: f32) -> Result<(), String> {
+        match self {
+            Room => Bag::of(scene)?.resize(value as i32)?,
+            Gravity => self.field()?.set(scene.player, UP.scale(value)),
+            _ => self.field()?.set(scene.player, value),
         }
         Ok(())
+    }
+
+    /// What the effects make of the game's own number: a bag has room for one carrot at least.
+    fn ours(self, own: f32, more: f32, factor: f32) -> f32 {
+        if self == Room {
+            ((own + more) * factor).round().max(1.0)
+        } else {
+            own * factor
+        }
     }
 }
 
@@ -90,6 +105,8 @@ pub const EFFECTS: &[Effect] = &[
     effect("earthquake", &[]),
     effect("bare_hands", &[]),
     effect("tool_jam", &[]),
+    effect("big_bag", &[(Room, 5.0)]),
+    effect("tiny_bag", &[(Room, 0.1)]),
 ];
 
 /// The effects that are on.
@@ -133,6 +150,8 @@ struct Effects {
     blocked: bool,
     // Degrees still to turn
     spin: f32,
+    // The room viewers added to the bag, or took from it
+    more: f32,
     // Game time of the last tick, and the seconds since the one before
     last: f64,
     dt: f32,
@@ -145,6 +164,7 @@ impl Effects {
     /// Nothing on, and nothing left to put back.
     fn idle(&self) -> bool {
         self.spin <= 0.0
+            && self.more == 0.0
             && !self.timers.iter().any(Timer::on)
             && self.stats.iter().all(Option::is_none)
             && self.tools.idle()
@@ -182,6 +202,18 @@ pub fn start(scene: &Scene, id: &str, seconds: i32) -> Done {
     Ok(())
 }
 
+/// Room for so many more carrots in the player's bag, or fewer, until the save is loaded again.
+pub fn room(scene: &Scene, more: i32) -> Done {
+    begin(scene)?;
+    let now = Room.get(scene)?;
+    STATE.with_borrow_mut(|state| {
+        let own = STATS.iter().zip(state.stats).find(|(stat, _)| **stat == Room).map_or(now, |(_, was)| own(now, was));
+        // None taken that isn't there, or adding some later would do nothing
+        state.more = (state.more + more as f32).max(1.0 - own);
+    });
+    Ok(())
+}
+
 // Degrees, and degrees per second
 const TURN: f32 = 360.0;
 const SPIN: f32 = 360.0;
@@ -212,7 +244,7 @@ pub fn tick() -> Result<(), String> {
         state.on = On(state.timers.map(|timer| timer.on()));
         state.blocked = blocked;
         // Each puts back what it changed, whatever becomes of the others
-        let numbers = numbers(&scene, &state.on, &mut state.stats);
+        let numbers = numbers(&scene, &state.on, state.more, &mut state.stats);
         let tools = state.tools.tick(&scene, &state.on);
         numbers.and(tools).and(state.view.tick(&state.on, now, state.dt, blocked))
     })
@@ -223,19 +255,21 @@ pub fn late_tick() -> Result<(), String> {
     STATE.with_borrow_mut(|state| if state.view.idle() { Ok(()) } else { state.view.late() })
 }
 
-fn numbers(scene: &Scene, on: &On, changed: &mut [Option<Changed>; STATS.len()]) -> Result<(), String> {
+/// Writes the player's numbers as the effects have them, and `more` room in the bag.
+fn numbers(scene: &Scene, on: &On, more: f32, changed: &mut [Option<Changed>; STATS.len()]) -> Result<(), String> {
     for (stat, changed) in STATS.into_iter().zip(changed) {
         let factor = on.factor(stat);
-        if factor.is_none() && changed.is_none() {
+        let ours = factor.is_some() || (stat == Room && more != 0.0);
+        if !ours && changed.is_none() {
             continue;
         }
-        let now = stat.get(scene.player)?;
+        let now = stat.get(scene)?;
         let own = own(now, *changed);
-        let value = own * factor.unwrap_or(1.0);
+        let value = if ours { stat.ours(own, more, factor.unwrap_or(1.0)) } else { own };
         if value != now {
-            stat.set(scene.player, value)?;
+            stat.set(scene, value)?;
         }
-        *changed = factor.map(|_| Changed { own, ours: value });
+        *changed = ours.then_some(Changed { own, ours: value });
     }
     Ok(())
 }
@@ -288,6 +322,14 @@ mod tests {
         assert_eq!(on(&["slow_walk"]).factor(Walk), Some(0.4));
         assert_eq!(on(&["slow_walk", "fast_walk"]).factor(Walk), Some(1.0));
         assert_eq!(on(&["slow_walk"]).factor(Jump), None);
+    }
+
+    #[test]
+    fn a_bag_has_room_for_one_carrot_at_least() {
+        assert_eq!(Room.ours(5.0, 10.0, 1.0), 15.0);
+        assert_eq!(Room.ours(5.0, 10.0, 5.0), 75.0);
+        assert_eq!(Room.ours(5.0, 0.0, 0.1), 1.0);
+        assert_eq!(Room.ours(5.0, -4.0, 1.0), 1.0);
     }
 
     #[test]
