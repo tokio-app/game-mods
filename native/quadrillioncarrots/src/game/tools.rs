@@ -109,6 +109,16 @@ impl Said {
     }
 }
 
+/// The tools lent or taken for now, by their action, and the seconds each has left.
+pub fn running(scene: &Scene, now: f64) -> Vec<(&'static str, f64)> {
+    let action = |(tool, said): (usize, &Said)| {
+        let (on, left) = (said.for_now?, said.until.left(now)?);
+        let way = WAYS.iter().position(|(_, way, timed)| *timed && *way == on)?;
+        Some((actions()[tool * WAYS.len() + way].0, left))
+    };
+    said(scene).iter().enumerate().filter_map(action).collect()
+}
+
 /// On every frame: ends what viewers said for now, and sends the next air strike.
 pub fn tick() -> Result<(), String> {
     let running = SAID.with_borrow(|(_, each)| each.iter().any(|said| said.until.on()));

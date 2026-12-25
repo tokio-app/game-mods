@@ -1,6 +1,7 @@
-//! Robots for the player, made by the game's own function: a collector, which packs loose carrots into boxes,
-//! a carrier, which sells the boxes, and a puller, in turn. They stay until the save is loaded again, or for
-//! some seconds. The player's own beacon calls them as it does the robots they repaired.
+//! Robots for the player, made by the game's own function: a plucker, which pulls carrots, a collector, which
+//! packs loose ones into boxes, and a carrier, which sells the boxes, in turn. They stay until the save is loaded
+//! again. One that's lent for some seconds is a collector, and brings the carrots it packs. The player's own
+//! beacon calls them as it does the robots they repaired.
 
 use super::bag::ints;
 use super::coming::Coming;
@@ -11,8 +12,13 @@ use tokio_mod_core::protocol::{busy, Done};
 use tokio_mod_core::runtime::{arg, field, list_items, method, read_string, string, unbox_bool, Obj, Pin};
 use tokio_mod_core::unity::{self, Quat};
 
-// The game's RobotType: a collector, a carrier and a plucker
-const TEAM: [i32; 3] = [2, 0, 1];
+// The game's RobotType: a plucker, a collector and a carrier. Each has work once the one before it did its own
+const TEAM: [i32; 3] = [1, COLLECTOR, 0];
+const COLLECTOR: i32 = 2;
+// New carrots for each second a robot is lent, a little more than it packs, and the most. A field may have none left,
+// and robots leave the loose ones that came back with the save: with nothing to do it would stand there
+const WORK: i32 = 2;
+const MOST_WORK: i32 = 1_000;
 // Seconds between robots, for a gift that gives several
 const EVERY: f64 = 0.5;
 
@@ -41,20 +47,19 @@ pub fn give(scene: &Scene, count: i32) -> Done {
     Ok(())
 }
 
-/// A robot for so many seconds.
+/// A robot for so many seconds, and its carrots around the player.
 pub fn lend(scene: &Scene, seconds: i32) -> Done {
     let leaves = f64::from(unity::time()?) + f64::from(seconds);
-    if make(scene, Some(leaves))? {
-        Ok(())
-    } else {
-        Err(no_room())
+    if !make(scene, COLLECTOR, Some(leaves))? {
+        return Err(no_room());
     }
+    // It comes without them while the player has no open field
+    carrots::burst(scene, seconds.saturating_mul(WORK).min(MOST_WORK)).or(Ok(()))
 }
 
-/// The next robot of the team, near the player. False when there's no room for it.
-fn make(scene: &Scene, leaves: Option<f64>) -> Result<bool, String> {
+/// A robot near the player. False when there's no room for it.
+fn make(scene: &Scene, mut kind: i32, leaves: Option<f64>) -> Result<bool, String> {
     let Some(mut at) = player::near(player::feet(scene.player)?)? else { return Ok(false) };
-    let mut kind = TEAM[NEXT.get() % TEAM.len()];
     let robot = taking!(scene.world, "Vector3", "Quaternion", "String", "RobotType")?.call(
         scene.world,
         &mut [arg(&mut at), arg(&mut { Quat::IDENTITY }), string(&saved::new_id()), arg(&mut kind)],
@@ -76,9 +81,15 @@ fn make(scene: &Scene, leaves: Option<f64>) -> Result<bool, String> {
     let bought = method!("QuadrillionCarrots.AI", "Robot", "Purchase", 0).and_then(|m| m.call(robot, &mut []));
     recording.set(statistics, was);
     bought?;
-    NEXT.set(NEXT.get() + 1);
     OURS.with_borrow_mut(|ours| ours.push(Robot { pin: Pin::new(robot), leaves }));
     Ok(true)
+}
+
+/// The robots lent for now, by their action: the seconds until the last one leaves.
+pub fn running(now: f64) -> Option<(&'static str, f64)> {
+    let there = |robot: &&Robot| unity::alive(robot.pin.get());
+    let last = OURS.with_borrow(|ours| ours.iter().filter(there).filter_map(|robot| robot.leaves).reduce(f64::max));
+    last.map(|leaves| ("robot_lend", (leaves - now).max(0.0)))
 }
 
 /// On every frame: makes the next robot, and sends away the ones whose time is up.
@@ -104,8 +115,12 @@ pub fn tick() -> Result<(), String> {
             leave(&scene, which)?;
         }
     }
-    if coming && COMING.with_borrow_mut(|coming| coming.due(&scene, EVERY))? && !make(&scene, None)? {
-        COMING.with_borrow_mut(Coming::later);
+    if coming && COMING.with_borrow_mut(|coming| coming.due(&scene, EVERY))? {
+        if make(&scene, TEAM[NEXT.get() % TEAM.len()], None)? {
+            NEXT.set(NEXT.get() + 1);
+        } else {
+            COMING.with_borrow_mut(Coming::later);
+        }
     }
     Ok(())
 }

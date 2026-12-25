@@ -70,12 +70,15 @@ pub fn to_start(scene: &Scene) -> Done {
 const NEAREST: f32 = 6.0;
 const FARTHEST: f32 = 9.0;
 const TRIES: u32 = 24;
-// The player's eyes, and how much higher or lower than their feet the ground may be
+// The player's eyes, and how much higher or lower than the ground they're over the spot may be
 const EYES: f32 = 1.6;
 const STEP: f32 = 2.0;
+// How high over it a jump or a launch may have them
+const HIGH: f32 = 60.0;
 
-/// Ground near the player, in their sight.
+/// Ground near the player, in the sight of someone standing where they are.
 pub fn near(feet: Vec3) -> Result<Option<Vec3>, String> {
+    let feet = unity::raycast_solid(feet.add(UP), UP.scale(-1.0), HIGH)?.unwrap_or(feet);
     let eyes = feet.add(UP.scale(EYES));
     for _ in 0..TRIES {
         let over = feet.add(any_way().scale(unity::range(NEAREST, FARTHEST))).add(UP.scale(STEP));

@@ -11,6 +11,7 @@ mod carrots;
 mod coming;
 mod creatures;
 mod field;
+mod hud;
 mod money;
 mod player;
 mod robots;
@@ -23,7 +24,7 @@ use std::cell::Cell;
 use std::ptr::null_mut;
 use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, not_in_game, Done, Reply, Request, UNKNOWN_ACTION};
-use tokio_mod_core::runtime::{arg, field, method, string, unbox, Obj};
+use tokio_mod_core::runtime::{field, method, unbox, Obj};
 use tokio_mod_core::unity;
 
 /// A field, or a method, looked up once through an object: for the classes whose name changes.
@@ -87,7 +88,7 @@ pub fn run(request: &Request, _: Obj) -> Reply {
     match playing().and_then(|scene| dispatch(&scene, request)) {
         Ok(()) => {
             static FAILED: Once = Once::new();
-            if let Err(e) = notice(request) {
+            if let Err(e) = hud::notice(request) {
                 FAILED.log(&format!("Notices: {e}"));
             }
             Reply::Done
@@ -139,6 +140,7 @@ pub fn tick(_: Obj) {
     static CREATURES: Once = Once::new();
     static TOOLS: Once = Once::new();
     static ROBOTS: Once = Once::new();
+    static HUD: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = loaded() {
         LOADED.log(&format!("A save just loaded: {e}"));
@@ -157,6 +159,9 @@ pub fn tick(_: Obj) {
     }
     if let Err(e) = robots::tick() {
         ROBOTS.log(&format!("Robots: {e}"));
+    }
+    if let Err(e) = hud::tick() {
+        HUD.log(&format!("What still runs: {e}"));
     }
 }
 
@@ -272,35 +277,6 @@ fn playing() -> Result<Scene, Reply> {
     Ok(scene)
 }
 
-// UIMessageType.Gameplay and MessageAudioType.Silent
-const GAMEPLAY: i32 = 1;
-const SILENT: i32 = 1;
-
-/// Who set it off and with what ("Ana: Rose"), in the game's own messages.
-fn notice(request: &Request) -> Result<(), String> {
-    let Some(who) = &request.who else { return Ok(()) };
-    let ui: Obj = field!("QuadrillionCarrots", "Game", "<UI>k__BackingField")?.get_static();
-    if ui.is_null() {
-        return Ok(());
-    }
-    // A SmartString: three words, the text among them
-    let line = string(&notice_line(who, request.cause.as_deref()));
-    let text = method!("TryMyGames.Common", "SmartString", "FromString", 1)?.call(null_mut(), &mut [line])?;
-    let mut text: [usize; 3] = unbox(text)?;
-    taking!(ui, "SmartString", "UIMessageType", "MessageAudioType")?
-        .call(ui, &mut [arg(&mut text), arg(&mut { GAMEPLAY }), arg(&mut { SILENT })])?;
-    Ok(())
-}
-
-// The messages take rich text tags, which a viewer's name mustn't be able to write
-fn notice_line(who: &str, cause: Option<&str>) -> String {
-    let plain = |s: &str| s.replace(['<', '>'], "");
-    match cause {
-        Some(cause) => format!("{}: {}", plain(who), plain(cause)),
-        None => plain(who),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,12 +288,5 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), count);
-    }
-
-    #[test]
-    fn a_notice_says_who_and_why_without_tags() {
-        assert_eq!(notice_line("Ana", Some("Rose")), "Ana: Rose");
-        assert_eq!(notice_line("<size=900>Ana", Some("<b>Rose</b>")), "size=900Ana: bRose/b");
-        assert_eq!(notice_line("Ana", None), "Ana");
     }
 }

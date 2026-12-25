@@ -20,7 +20,14 @@ It lasts until the save is loaded again, and nothing of it is saved: the player 
 
 - **The tools:** `_on` and `_off` until the save is loaded again, `_lend` and `_take` for some seconds. The tool bar shows what the player has. A beacon that's taken away leaves the field, and its robots go back to work.
 - **The bag's room:** `bag_up` and `bag_down` until the save is loaded again, `big_bag` and `tiny_bag` for some seconds. One carrot fits at least, and what's over its size stays in it.
-- **Robots:** new ones, made by the game's own function, next to the player. A collector, which packs loose carrots into boxes, a carrier, which sells them, and a plucker, in turn. They aren't the broken ones the player can repair, and don't count in the player's statistics. One that leaves sells what it carries.
+- **Robots:** new ones, made by the game's own function, next to the player: a plucker, which pulls carrots, a collector, which packs loose ones into boxes, and a carrier, which sells them, in turn. They aren't the broken ones the player can repair, and don't count in the player's statistics.
+- **A lent robot** is always a collector, and brings its own work: two new carrots for each of its seconds, up to 1,000, burst out around the player. It sells what it carries as it leaves. With nothing to collect, the game has a collector stand there for 15 seconds and then park.
+
+## What shows on the screen
+
+- **What just happened** is a message in the game's own list: who, with what and what it did ("Ana (Rose): Blackout 10 s"). Up to six at once, the newest on top, for five seconds each.
+- **What still runs** has a line in the game's own list of bonuses, on the right: its name, the seconds it has left and a clock that empties ("Blackout 7 s"). There's one for each timed effect, each tool lent or taken for a while, and the lent robots, until the last one leaves.
+- The names are Tokio's, in the streamer's language. The game's font has no emoji and no Arabic, Thai or Hindi letters: the message leaves those out of a viewer's name, and starts with the gift when nothing's left of it.
 
 ## When it answers what
 
@@ -44,7 +51,7 @@ Seconds add to the same effect still running. Effects on the same thing multiply
 | `bag_up`, `bag_down`                                                                                                      | carrots | Room for so many more in the bag, or fewer                                                                                                                                                                 | `Inventory.Carrots`' `Max`                             |
 | `big_bag`, `tiny_bag`                                                                                                     | seconds | Five times the room, or a tenth of it                                                                                                                                                                      | The same                                               |
 | `robots`                                                                                                                  | count   | So many robots, half a second apart                                                                                                                                                                        | The world's own spawn, `Robot.Purchase`                |
-| `robot_lend`                                                                                                              | seconds | One robot                                                                                                                                                                                                  | The same                                               |
+| `robot_lend`                                                                                                              | seconds | One robot, with carrots to pack                                                                                                                                                                            | The same, and `carrot_burst`'s                         |
 | `exploding_carrot`                                                                                                        | count   | The game's own wake up nearby and run after the player until they blow up, 10 at a time                                                                                                                    | The world's own spawn                                  |
 | `mandrake`                                                                                                                |         | One wakes up nearby, screams in the player's face and runs around until it hides. Caught, it counts like the game's others                                                                                 | The world's own spawn, `MandragoraScreamer.Play`       |
 | `air_strike`                                                                                                              | count   | A plane bombs the ground the player stands on: the bombs throw them, and carrots out of the ground. More come 0.8 seconds apart                                                                            | `AirStrikeRun`                                         |
@@ -69,8 +76,6 @@ Seconds add to the same effect still running. Effects on the same thing multiply
 | `tunnel_vision`                                                                                                           | seconds | Narrows the view to 35%                                                                                                                                                                                    | `Camera.fieldOfView`                                   |
 | `blackout`                                                                                                                | seconds | Black fog: nothing shows a few metres away                                                                                                                                                                 | The game's own `EnvironmentLighting`                   |
 
-After an action, the game's own message on the screen says who sent it and with what ("Ana: Rose").
-
 ## Checked in the game
 
 Checked on 2026-12-24 and 2026-12-25 on Quadrillion Carrots 3.5, in a save at the start of the game, with the player saying what they saw:
@@ -78,8 +83,9 @@ Checked on 2026-12-24 and 2026-12-25 on Quadrillion Carrots 3.5, in a save at th
 - Every action ran, most within 6 ms, and `Player.log` has no exception. After the timed ones each number was the game's own again.
 - 30,000 carrots to the selling point paid 7,500 coins, to the carrot, in 13 seconds, and 7,574 left on the ground, rocks included, were gone in 5. 1,000 sent to a field with 5 left finished it.
 - A rain of 5,000 took 25 seconds. The game ran at 31 frames a second before it, at 17 with 5,500 carrots lying around the player and at 12 with 30,000, on a PC without a graphics card.
-- Three robots packed and sold boxes by themselves, and two of them worked around the beacon the player placed. One that was lent sold its 25 carrots as it left.
+- Three robots packed and sold boxes by themselves, and two of them worked around the beacon the player placed. One that was lent for 25 seconds had 14 carrots after 10 and 26 after 17, and sold them as it left. Loose carrots that came back with a loaded save it didn't touch.
+- Ten events in the same frame all ran. The six newest messages showed, and each timed one had its line, which left when it ended. The longest message Tokio can send still fits on one line.
 - Each tool worked in the player's hands, showed in the bar, and was gone after a load, with nothing bought in the save. The beacon let go of the robots tied to it. What viewers gave for some seconds, or took, ended by itself.
 - Exploding carrots and mandrakes, one of them caught, left nothing in the save after the game's next autosave.
 
-Not checked: a controller, the later zones, and robots the player repaired.
+Not checked: a controller, the later zones, robots the player repaired, and a plucker that came first.

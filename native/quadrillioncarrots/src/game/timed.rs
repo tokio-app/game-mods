@@ -181,6 +181,13 @@ pub fn is_on(id: &str) -> bool {
     STATE.with_borrow(|state| state.on.is(id))
 }
 
+/// The effects that are on, and the seconds each has left.
+pub fn running(now: f64) -> Vec<(&'static str, f64)> {
+    STATE.with_borrow(|state| {
+        EFFECTS.iter().zip(&state.timers).filter_map(|(effect, timer)| Some((effect.id, timer.left(now)?))).collect()
+    })
+}
+
 /// Game time, with the effects of a world that's gone forgotten.
 fn begin(scene: &Scene) -> Result<f64, String> {
     let now = f64::from(unity::time()?);

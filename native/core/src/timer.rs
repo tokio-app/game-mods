@@ -23,6 +23,11 @@ impl Timer {
         self.0.is_some()
     }
 
+    /// The seconds until it ends.
+    pub fn left(&self, now: f64) -> Option<f64> {
+        self.0.map(|end| (end - now).max(0.0))
+    }
+
     /// True once, on the first frame past its end.
     pub fn ended(&mut self, now: f64) -> bool {
         let ended = self.0.is_some_and(|end| now >= end);
@@ -43,8 +48,9 @@ mod tests {
         assert!(!t.add(100.0, 10.0));
         assert!(t.add(105.0, 10.0), "still running");
         assert!(!t.ended(119.9));
+        assert_eq!(t.left(116.0), Some(4.0));
         assert!(t.ended(120.0));
-        assert!(!t.on());
+        assert!(!t.on() && t.left(120.0).is_none());
         assert!(!t.ended(121.0), "ends once");
     }
 
