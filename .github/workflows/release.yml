@@ -15,6 +15,7 @@ on:
         "peak-v*",
         "onemillioncoins-v*",
         "shredabillion-v*",
+        "quadrillioncarrots-v*",
       ]
   workflow_dispatch:
 
