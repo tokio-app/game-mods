@@ -17,7 +17,7 @@ paths:
 - After a 4000 close ("Another copy of the game connected to Tokio."), the mod stops trying until the game restarts: two copies would take the socket from each other every 5 s.
 - Tokio sends every action id its catalog lists, so a mod that doesn't know one answers `unknown_action` (Tokio is newer than the mod). `protocol::parse` checks the id, the action and the amount against the game's catalog before anything reaches the main thread.
 - An amount is a whole number from 1 to 100,000,000 (`MAX_AMOUNT`, Tokio's `MOD_STEP_MAX_AMOUNT`): the user asked for no real cap on a step (the user's call). An action clamps to what its game allows (Playrooms' money to the game's 100,000).
-- `who` and `cause` arrive trimmed and cut by Tokio (50 and 60 characters); a mod shows them, as the viewer's name in a game's notice, but never trusts them for more.
+- `who` and `cause` arrive trimmed and cut by Tokio (50 and 60 characters); a mod shows them, as the viewer's name in a game's notice, but never trusts them for more. The same goes for `name` and `text`, the action in the streamer's language.
 - `detail` is English and reaches only Tokio's logs (cut to 1000 characters). Tokio shows its own text for each code, in the streamer's language.
 - Codes: `busy` makes Tokio send the step again every second, with a new `id`, until the game takes it; `not_now` is final; an unknown code counts as `failed`. Each code's meaning in `PROTOCOL.md` is Tokio's `CODES`.
 - Both sides cap a message at 64 KiB: the mod closes with 1009 over it.

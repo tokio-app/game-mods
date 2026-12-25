@@ -13,15 +13,18 @@ pub const NOT_NOW: &str = "not_now";
 pub const BUSY: &str = "busy";
 pub const FAILED: &str = "failed";
 
-/// An action Tokio asked for. `amount` is 0 for actions that take none; `who` is the viewer who set
-/// it off and `cause` what they did, for the game to show.
-#[derive(Debug, Clone, PartialEq)]
+/// An action Tokio asked for. `amount` is 0 for actions that take none. The rest is for the game to show:
+/// `who` is the viewer who set it off and `cause` what they did, `name` the action's name in the
+/// streamer's language and `text` the same with its amount.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Request {
     pub id: i64,
     pub action: String,
     pub amount: i32,
     pub who: Option<String>,
     pub cause: Option<String>,
+    pub name: Option<String>,
+    pub text: Option<String>,
 }
 
 /// How an action went, without its request's id.
@@ -103,7 +106,7 @@ pub fn parse(text: &str, actions: &[(&str, bool)]) -> Parsed {
         Some(Json::Str(s)) if !s.trim().is_empty() => Some(s.trim().chars().take(max).collect::<String>()),
         _ => None,
     };
-    let (who, cause) = (text("who", 50), text("cause", 60));
+    let (who, cause, name, text) = (text("who", 50), text("cause", 60), text("name", 60), text("text", 60));
 
     let mut amount = 0;
     if takes_amount {
@@ -117,7 +120,7 @@ pub fn parse(text: &str, actions: &[(&str, bool)]) -> Parsed {
             }
         }
     }
-    Parsed::Request(Request { id, action: action.to_string(), amount, who, cause })
+    Parsed::Request(Request { id, action: action.to_string(), amount, who, cause, name, text })
 }
 
 // A whole number written without a fraction or exponent, as System.Text.Json's TryGetInt64 reads it
@@ -360,6 +363,7 @@ mod tests {
             amount,
             who: who.map(Into::into),
             cause: cause.map(Into::into),
+            ..Request::default()
         })
     }
 
@@ -389,6 +393,13 @@ mod tests {
         // Blank or not text reads as none
         let parsed = parse(r#"{"id": 6, "action": "rain_balls", "amount": 2, "who": " ", "cause": 3}"#, ACTIONS);
         assert_eq!(parsed, request(6, "rain_balls", 2, None, None));
+    }
+
+    #[test]
+    fn reads_what_the_action_is_called() {
+        let parsed = parse(r#"{"id": 7, "action": "night", "name": "Noche", "text": " Noche 10 s"}"#, ACTIONS);
+        let Parsed::Request(request) = parsed else { panic!("{parsed:?}") };
+        assert_eq!((request.name.as_deref(), request.text.as_deref()), (Some("Noche"), Some("Noche 10 s")));
     }
 
     #[test]
