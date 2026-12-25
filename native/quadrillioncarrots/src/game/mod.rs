@@ -15,6 +15,7 @@ mod timed;
 mod tools;
 mod view;
 
+use std::cell::Cell;
 use std::ptr::null_mut;
 use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, not_in_game, Done, Reply, Request, UNKNOWN_ACTION};
@@ -117,10 +118,14 @@ fn unknown(id: &str) -> Reply {
 
 /// What's spread over frames, after the frame's requests ran.
 pub fn tick(_: Obj) {
+    static LOADED: Once = Once::new();
     static TIMED: Once = Once::new();
     static CARROTS: Once = Once::new();
     static CREATURES: Once = Once::new();
     // A failure that repeats every frame is logged once
+    if let Err(e) = loaded() {
+        LOADED.log(&format!("A save just loaded: {e}"));
+    }
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
     }
@@ -132,6 +137,18 @@ pub fn tick(_: Obj) {
     }
 }
 
+/// Once per loaded save: takes out what viewers' things left in it.
+fn loaded() -> Result<(), String> {
+    thread_local! {
+        // Compared only
+        static WORLD: Cell<usize> = const { Cell::new(0) };
+    }
+    let scene = Scene::find()?;
+    let world = scene.as_ref().map_or(0, |scene| scene.world as usize);
+    let new = WORLD.replace(world) != world;
+    scene.filter(|_| new).map_or(Ok(()), |scene| creatures::forget(&scene).and(tools::loaded(&scene)))
+}
+
 /// After the game read the player's input, on every frame they're in the world.
 pub fn after_input(player: Obj) {
     static INPUT: Once = Once::new();
@@ -140,7 +157,7 @@ pub fn after_input(player: Obj) {
     }
 }
 
-/// Right before the game reads which tool the player picks, and right after, on every frame.
+/// Right before the game reads which tool the player picks, on every frame.
 pub fn before_pick(selector: Obj) {
     static PICKING: Once = Once::new();
     if let Err(e) = tools::picking(selector) {
@@ -148,10 +165,19 @@ pub fn before_pick(selector: Obj) {
     }
 }
 
-pub fn after_pick() {
-    static PICKED: Once = Once::new();
-    if let Err(e) = tools::picked() {
-        PICKED.log(&format!("The player's own tools: {e}"));
+/// Right before each tool's own frame.
+pub fn before_use(tool: Obj) {
+    static USING: Once = Once::new();
+    if let Err(e) = tools::lend(&[tool]) {
+        USING.log(&format!("The player's tool: {e}"));
+    }
+}
+
+/// Right after either.
+pub fn after_tools() {
+    static AFTER: Once = Once::new();
+    if let Err(e) = tools::take_back() {
+        AFTER.log(&format!("The player's own tools: {e}"));
     }
 }
 

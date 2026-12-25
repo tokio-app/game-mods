@@ -2,7 +2,7 @@
 //! its turn). They run on game time, so a pause holds them, and go with the world they started in.
 
 use super::player::throw;
-use super::tools::Away;
+use super::tools::Tools;
 use super::view::View;
 use super::{unknown, Scene};
 use std::cell::RefCell;
@@ -137,7 +137,7 @@ struct Effects {
     last: f64,
     dt: f32,
     stats: [Option<Changed>; STATS.len()],
-    away: Away,
+    tools: Tools,
     view: View,
 }
 
@@ -147,7 +147,7 @@ impl Effects {
         self.spin <= 0.0
             && !self.timers.iter().any(Timer::on)
             && self.stats.iter().all(Option::is_none)
-            && self.away.idle()
+            && self.tools.idle()
             && self.view.idle()
     }
 }
@@ -213,7 +213,7 @@ pub fn tick() -> Result<(), String> {
         state.blocked = blocked;
         // Each puts back what it changed, whatever becomes of the others
         let numbers = numbers(&scene, &state.on, &mut state.stats);
-        let tools = state.away.tick(&scene, &state.on, now);
+        let tools = state.tools.tick(&scene, &state.on);
         numbers.and(tools).and(state.view.tick(&state.on, now, state.dt, blocked))
     })
 }

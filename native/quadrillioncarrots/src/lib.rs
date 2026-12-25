@@ -1,11 +1,12 @@
 //! Tokio for Quadrillion Carrots as one native DLL. The game loads it as version.dll from its own folder.
 //!
 //! The shared core (`tokio-mod-core`) gets in through IL2CPP's init. Then `start` swaps the code
-//! pointers of four methods Unity calls on every frame for ours. The event system's Update, menus
+//! pointers of five methods Unity calls on every frame for ours. The event system's Update, menus
 //! included, runs the queued requests and the work spread over frames. The player's Update has just read
-//! the input, so the effects change it there. The tool selector's reads which tool the player picks, so the
-//! ones viewers gave them are theirs around it (`game::tools`). Cinemachine's LateUpdate has just placed the
-//! camera, so the effects turn it there (`game::view`).
+//! the input, so the effects change it there. The tool selector's reads which tool the player picks, and
+//! each tool's own may look at whether it was bought, so the ones viewers gave them are theirs around both
+//! (`game::tools`). Cinemachine's LateUpdate has just placed the camera, so the effects turn it there
+//! (`game::view`).
 
 mod game;
 
@@ -29,13 +30,15 @@ type Message = unsafe extern "C" fn(*mut c_void, *const c_void);
 
 static UPDATE: AtomicUsize = AtomicUsize::new(0);
 static INPUT: AtomicUsize = AtomicUsize::new(0);
-static TOOLS: AtomicUsize = AtomicUsize::new(0);
+static PICK: AtomicUsize = AtomicUsize::new(0);
+static TOOL: AtomicUsize = AtomicUsize::new(0);
 static CAMERA: AtomicUsize = AtomicUsize::new(0);
 
 fn start() -> Result<(), String> {
     hook(("UnityEngine.EventSystems", "EventSystem", "Update"), update, &UPDATE)?;
     hook(("QuadrillionCarrots", "PlayerCharacter", "Update"), input, &INPUT)?;
-    hook(("QuadrillionCarrots", "ToolSelector", "Update"), tools, &TOOLS)?;
+    hook(("QuadrillionCarrots", "ToolSelector", "Update"), pick, &PICK)?;
+    hook(("QuadrillionCarrots", "Tool", "Update"), tool, &TOOL)?;
     hook(("Unity.Cinemachine", "CinemachineBrain", "LateUpdate"), camera, &CAMERA)
 }
 
@@ -64,10 +67,16 @@ unsafe extern "C" fn input(this: *mut c_void, method: *const c_void) {
     game::after_input(this);
 }
 
-unsafe extern "C" fn tools(this: *mut c_void, method: *const c_void) {
+unsafe extern "C" fn pick(this: *mut c_void, method: *const c_void) {
     game::before_pick(this);
-    original(&TOOLS, this, method);
-    game::after_pick();
+    original(&PICK, this, method);
+    game::after_tools();
+}
+
+unsafe extern "C" fn tool(this: *mut c_void, method: *const c_void) {
+    game::before_use(this);
+    original(&TOOL, this, method);
+    game::after_tools();
 }
 
 unsafe extern "C" fn camera(this: *mut c_void, method: *const c_void) {
