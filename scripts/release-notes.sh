@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints the release notes of one game's mod for a tag, or for its next release (HEAD) without one:
 # the Conventional Commits under its folders since its previous <game>-v* tag, grouped like Tokio's,
-# without merges and chore(release) commits.
+# without merges, chore(release) commits and the ones for another game.
 # Usage: scripts/release-notes.sh <game> [tag]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,6 +24,8 @@ else
 	title=$(sed -n '1s/^# //p' "native/$game/README.md" | tr -d '\r')
 	about="Unzip \`version.dll\` into the game's folder, next to its exe."
 fi
+# A commit for another game's mod can touch the shared core too, and is still that game's news
+others=" $(cd native && printf '%s\n' */ | tr -d / | grep -vx -e core -e "$game" | tr '\n' ' ')"
 if [ -n "$from" ]; then
 	changelog="[\`$from...$to\`]($url/compare/$from...$to)"
 else
@@ -31,7 +33,7 @@ else
 fi
 
 git log --no-merges --format='%H%x1f%h%x1f%an%x1f%B%x1e' "${from:+$from..}$to" -- "${paths[@]}" |
-	awk -v url="$url" -v title="$title" -v about="$about" -v changelog="$changelog" '
+	awk -v url="$url" -v others="$others" -v title="$title" -v about="$about" -v changelog="$changelog" '
 	BEGIN {
 		RS = "\036"; FS = "\037"
 		split("Breaking Changes|New Features|Fixes|Performance|Other Changes", titles, "|")
@@ -48,6 +50,7 @@ git log --no-merges --format='%H%x1f%h%x1f%an%x1f%B%x1e' "${from:+$from..}$to" -
 			type = tolower(head)
 		}
 		if (type == "chore" && scope == "release") next
+		if (index(others, " " scope " ")) next
 		s = (bang || $4 ~ /(^|\n)BREAKING[ -]CHANGE:/) ? 1 : type == "feat" ? 2 : type == "fix" ? 3 : type == "perf" ? 4 : 5
 		items[s] = items[s] "- [ [`" $2 "`](" url "/commit/" $1 ") ] - **" toupper(substr(text, 1, 1)) substr(text, 2) "** _by_ " $3 "\n"
 		n++
