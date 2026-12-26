@@ -76,4 +76,6 @@ Checked on 2026-12-24 on PEAK 3.2.0, alone, with a stand-in for Tokio and the pl
 
 The first `tornado` crashed the game: its target was set through a wrong pointer (`Field::set`, fixed). It has run since.
 
+Checked on 2026-12-26 with the real Tokio and the shared core's `stop`, which has nothing to end here: 18 actions, and one more after a pause.
+
 Not checked: a storm blowing (that day's island had one only in part of Roots, and the scout was outside it), `warp_friend` and everything else with other players in the lobby, reviving a dead scout, and a controller.

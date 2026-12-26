@@ -88,4 +88,6 @@ Checked on 2026-12-24 and 2026-12-25 on Quadrillion Carrots 3.5, in a save at th
 - Each tool worked in the player's hands, showed in the bar, and was gone after a load, with nothing bought in the save. The beacon let go of the robots tied to it. What viewers gave for some seconds, or took, ended by itself.
 - Exploding carrots and mandrakes, one of them caught, left nothing in the save after the game's next autosave.
 
+Checked on 2026-12-26 with the real Tokio and this DLL, no longer a test copy: 14 actions, `carrots` that stopped on a pause and when the action was turned off, by the player's coins, and a `carrot_rain` that stopped when Tokio closed. The new carrots a gift is made up with are sold in one go, so a `stop` comes too late for them.
+
 Not checked: a controller, the later zones, robots the player repaired, and a plucker that came first.
