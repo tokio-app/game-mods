@@ -83,4 +83,6 @@ Checked on 2026-12-25 on Drink the Ocean 0.5.12, on a PC without a graphics card
 - In the middle of a kraken: loading another save and starting over left nothing behind (the controls, the view, the light and the saving were the game's own again), it went on through all four graphics qualities, and closing the game didn't crash it.
 - The game ran at 23 frames a second with the mod in it and 22 without.
 
+Checked on 2026-12-26 with the real Tokio and the shared core's `stop`, which has nothing to end here: 13 actions, `treasure`, `sea_down`, `give_money` and the kraken among them, one more after a pause, and the game closing without a crash. `fill_belly` waited, the belly being full.
+
 Not checked: a controller, a PC with a graphics card, and the game in other languages.

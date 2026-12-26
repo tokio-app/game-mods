@@ -62,6 +62,8 @@ Checked on 2026-12-22 on the open field, with the player saying what they saw:
 - That save loads again with the balls where they fell.
 - `rain_balls` with 10,000 and only 752 to be had brought back all 205 collected balls and stopped: the save had no empty place left, and the collected total and the money stayed.
 
+Checked on 2026-12-26 with the real Tokio and the shared core's `stop`: every action ran, the cart's two answering `not_now` without a cart. A rain of 20,000 balls ended at once on a pause, when its action was turned off and when Tokio closed, 16,000 to 18,000 balls short by the mod's log.
+
 Left out: a burst with the sim's own `SandBurst`. It only digs balls out of sand piles, and does nothing on grass.
 
 Not checked: the `busy` answers while paused and during the finale, `slow_walk` replacing a running `fast_walk`, quitting to the menu with a timed action on, and `money_take` with more than the balance.

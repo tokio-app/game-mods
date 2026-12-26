@@ -85,4 +85,6 @@ Checked on 2026-12-24 on SHRED A BILLION 1.0.26, in a stream run unless it says 
 - A finished run is refused by the leaderboard's own rule (`RunMath.LeaderboardEligible`) after an action that helps, and isn't before.
 - In a normal run too, a new one: ten of the actions, with the money back to the bill, a jam that ended by itself, and the run saved as one that got help.
 
+Checked on 2026-12-26 with the real Tokio and the shared core's `stop`: 12 actions, and `bills` that stopped on a pause, when the action was turned off and when Tokio closed, by the vault's counter. A million bills out and back with a rain of two million on top left a full vault at exactly its billion.
+
 Not checked: co-op as the host or a guest, the ending, and a controller.

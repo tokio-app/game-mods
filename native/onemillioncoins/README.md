@@ -85,4 +85,6 @@ Checked on 2026-12-24 on One Million Coins 1.2.2, with a stand-in for Tokio and 
 - Three actions sent during a pause waited 14 s, and 25 s in another one, and ran as soon as the game went on.
 - Tokio itself connects to it, and its Test waits while the game is in the background.
 
+Checked on 2026-12-26 with the real Tokio and the shared core's `stop`: 12 actions, and 500,000 `coins` that stopped on a pause, when the action was turned off and when Tokio closed, by the bank's counter.
+
 Not checked: the last coin and the ending, the actions during a lift ride, tools other than the hands and the shovel, and a controller.
