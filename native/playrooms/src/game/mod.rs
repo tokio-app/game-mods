@@ -125,6 +125,11 @@ pub fn tick(day: Obj) {
     }
 }
 
+/// Drops the balls still to fall or to be cleaned.
+pub fn stop() {
+    balls::stop();
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

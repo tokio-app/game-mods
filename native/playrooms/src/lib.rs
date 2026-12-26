@@ -19,7 +19,7 @@ tokio_mod_core::main! {
     start: start,
     run: game::run,
     tick: game::tick,
-    stop: || (),
+    stop: game::stop,
 }
 
 static ORIGINAL_UPDATE: AtomicUsize = AtomicUsize::new(0);

@@ -16,16 +16,16 @@ It's built on the shared core (`native/core`): the loader, the runtime API, the 
 
 ## Actions
 
-They all need a shift running: at the main menu they answer `not_in_game`, and while the next shift loads `busy`. Before each one the mod asks the game's own busy check (`TwitchEffects.IsBusy`: loading, the day's banner and change, death, a checkpoint), and a busy game answers `busy`, which Tokio sends again until the game takes it. Amounts are 1 to 100,000,000, but money stops at the game's own 100,000, the time actions at 100,000 s and the other viewer effects at their game caps.
+They all need a shift running: at the main menu they answer `not_in_game`, and while the next shift loads `busy`. Before each one the mod asks the game's own busy check (`TwitchEffects.IsBusy`: loading, the day's banner and change, death, a checkpoint), and a busy game answers `busy`, which Tokio sends again until the game takes it. Amounts are 1 to 100,000,000, but a rain stops at 10,000 balls and a burst at 1,000, money at the game's own 100,000, the time actions at 100,000 s and the other viewer effects at their game caps.
 
 | Action                                       | Amount | What it does                                                                                                             | Game call                                                                                                                         |
 | -------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `rain_balls`                                 | yes    | Balls rain in view, 50 a frame                                                                                           | `BallService.SpawnLooseBall`, under the ceiling within 2.5 m of a spot 2.5 m in front, kept this side of walls                    |
+| `rain_balls`                                 | yes    | Balls rain in view, 200 a second                                                                                         | `BallService.SpawnLooseBall`, under the ceiling within 2.5 m of a spot 2.5 m in front, kept this side of walls                    |
 | `rain_balls_around`                          | yes    | Balls rain anywhere within 25 m                                                                                          | `SpawnLooseBall` under the ceiling at each spot                                                                                   |
 | `rain_golden`                                | yes    | Golden balls rain in view, only during the game's event                                                                  | `SeasonalBallRain.Current.SpawnRainGold`; `not_now` without the event                                                             |
 | `rain_rainbow`                               | yes    | Rainbow balls rain in view                                                                                               | `BallService.SpawnRainbowBall`                                                                                                    |
-| `ball_burst`                                 | yes    | Balls burst out from the player                                                                                          | `SpawnLooseBall` from chest height, 4 to 8 m/s outward and up                                                                     |
-| `clean_balls`                                | yes    | Takes up to that many balls within 15 m into the pits                                                                    | `TakeDormantSpot` + `DeliverCountToPit(Vent, color)`, loose ones `DeliverBallToPit`, as the vents do                              |
+| `ball_burst`                                 | yes    | Balls burst out from the player at once, before the rest of a rain                                                       | `SpawnLooseBall` from chest height, 4 to 8 m/s outward and up                                                                     |
+| `clean_balls`                                | yes    | Takes up to that many balls within 15 m into the pits, 50 a frame                                                        | `TakeDormantSpot` + `DeliverCountToPit(Vent, color)`, loose ones `DeliverBallToPit`, as the vents do                              |
 | `clean_balls_around`                         | yes    | The same at up to 5 random spots within 150 m, 30 m each                                                                 | as above                                                                                                                          |
 | `add_time`                                   | secs   | More time left in the day or night                                                                                       | `DayTimeService._timer` back by that many seconds, past a whole day too                                                           |
 | `remove_time`                                | secs   | Less time left, never under 10 s by day, so night still comes when the clock runs out; at night the morning comes sooner | `_timer` forward                                                                                                                  |
@@ -65,7 +65,7 @@ The game has its own Twitch integration (`TwitchHost`, `TwitchEffects`). These a
 
 The game's own ball rain (`Balls`) and golden balls (`GoldenBalls`) are left out: `rain_balls` and `rain_golden` do those.
 
-A ball rain or burst answers once queued. Balls still queued when the shift ends are dropped, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `busy` at dusk and dawn, between day and night.
+A ball rain, a burst and a cleaning answer once queued. A rain that would leave more than 10,000 balls still to fall answers `busy`. At most 1,000 of these balls lie around, the oldest making room, and they cast no shadow. What's still queued is dropped when the shift ends, when the player dies, at Tokio's `stop` and when its connection ends, and a spawn that throws drops the rest (logged once). Cleaned balls count for the player in the pits; with every pit full they just go. The time actions answer `busy` at dusk and dawn, between day and night.
 
 ## Checked in the game
 
@@ -75,6 +75,13 @@ Checked on 2026-12-19 against the game with the native DLL and a stand-in for To
 - In a shift, every action answered `ok`, and the holiday event's answered `not_now` outside the event. The game logged each viewer effect it ran.
 - Three jumpscares and three rains sent at once: the rains ran at once, and each jumpscare answered `busy` and played as soon as the one before ended, about 5 s each. The screen came back after each one, and the player could move.
 - `creature_kill` ran the game's real death.
+
+Checked on 2026-12-26, in a shift:
+
+- With the real Tokio, a rain of 10,000 balls ended at once on a pause, when its action was turned off, when Tokio closed and when the player died: about 9,000 balls short each time, by the mod's log. A rain sent while the player was dying waited, and fell after the respawn.
+- A rain of 1.8 million and a burst sent during it left 1,000 balls lying around.
+- 5,000 balls cleaned all around, without a freeze.
+- Standing still with no events, the game reserved the same memory and drew the same frames as without the mod: 9.5 GB and 15.3 a second by day, 12.9 GB after dusk.
 
 Still to check:
 
