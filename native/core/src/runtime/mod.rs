@@ -150,6 +150,40 @@ impl Class {
         Err(format!("The game has no {}.{name} with {count} parameters", self.name()))
     }
 
+    /// The one method of this class that takes these parameters, for a game whose obfuscator renames its
+    /// methods with each update. None or several is an error: never a guess.
+    pub fn method_taking(self, params: &[&str]) -> Result<Method, String> {
+        match self.methods_taking(params)[..] {
+            [method] => Ok(method),
+            ref found => Err(format!("{} methods of {} take ({})", found.len(), self.name(), params.join(", "))),
+        }
+    }
+
+    /// Every method of this class itself that takes these parameters.
+    pub fn methods_taking(self, params: &[&str]) -> Vec<Method> {
+        let mut found = Vec::new();
+        unsafe {
+            let mut iter: *mut c_void = std::ptr::null_mut();
+            loop {
+                let m = rt!(methods(self.0, &mut iter));
+                if m.is_null() {
+                    break;
+                }
+                let types = rt!(method_params(m));
+                let fits = types.len() == params.len()
+                    && !rt!(method_is_generic(m))
+                    && params.iter().zip(&types).all(|(want, &t)| {
+                        let got = rt!(type_name(t));
+                        got == *want || got.ends_with(&format!(".{want}"))
+                    });
+                if fits {
+                    found.push(Method(m));
+                }
+            }
+        }
+        found
+    }
+
     /// A field of this class or of a class it derives from.
     pub fn field(self, name: &str) -> Result<Field, String> {
         let f = unsafe { rt!(field(self.0, &cstr(name))) };
@@ -172,6 +206,10 @@ impl Class {
 }
 
 impl Method {
+    pub fn name(self) -> String {
+        unsafe { text(rt!(method_name(self.0))) }
+    }
+
     /// Where an IL2CPP MethodInfo keeps the method's code pointer: its first field. IL2CPP only.
     pub fn code_slot(self) -> *mut usize {
         self.0 as *mut usize

@@ -77,6 +77,26 @@ impl Quat {
         let half = d.x.atan2(d.z) / 2.0;
         Quat { x: 0.0, y: half.sin(), z: 0.0, w: half.cos() }
     }
+
+    /// Unity's Quaternion.Euler, in degrees: around z, then x, then y.
+    pub fn euler(angles: Vec3) -> Quat {
+        let half = |degrees: f32| (degrees.to_radians() / 2.0).sin_cos();
+        let ((sx, cx), (sy, cy), (sz, cz)) = (half(angles.x), half(angles.y), half(angles.z));
+        let around = |x, y, z, w| Quat { x, y, z, w };
+        around(0.0, sy, 0.0, cy).then(around(sx, 0.0, 0.0, cx)).then(around(0.0, 0.0, sz, cz))
+    }
+
+    /// This turn with another one inside it: `self * inner`, as Transform.Rotate turns something by
+    /// `inner` on its own axes.
+    pub fn then(self, inner: Quat) -> Quat {
+        let (a, b) = (self, inner);
+        Quat {
+            x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            y: a.w * b.y + a.y * b.w + a.z * b.x - a.x * b.z,
+            z: a.w * b.z + a.z * b.w + a.x * b.y - a.y * b.x,
+            w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+        }
+    }
 }
 
 /// Whether a Unity object is there and not destroyed (what `!= null` means for one in C#).
@@ -352,5 +372,17 @@ mod tests {
             let (x, y) = inside_unit_circle();
             assert!(x * x + y * y <= 1.0);
         }
+    }
+
+    #[test]
+    fn turns_add_up_as_in_unity() {
+        let near = |a: Quat, b: [f32; 4]| [a.x, a.y, a.z, a.w].iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-5);
+        assert!(near(Quat::euler(Vec3::default()), [0.0, 0.0, 0.0, 1.0]));
+        assert!(near(Quat::euler(Vec3::new(0.0, 0.0, 180.0)), [0.0, 0.0, 1.0, 0.0]));
+        // Quaternion.Euler(30, 60, 90) in Unity
+        assert!(near(Quat::euler(Vec3::new(30.0, 60.0, 90.0)), [0.5, 0.18301271, 0.5, 0.68301266]));
+        let turned = Quat::euler(Vec3::new(10.0, 20.0, 0.0)).then(Quat::euler(Vec3::new(0.0, 0.0, 30.0)));
+        let whole = Quat::euler(Vec3::new(10.0, 20.0, 30.0));
+        assert!(near(turned, [whole.x, whole.y, whole.z, whole.w]));
     }
 }
