@@ -16,13 +16,13 @@ Read the diff before writing anything: `git diff` for uncommitted work, `git dif
 ## Where it goes
 
 - **This repo:**
-  - The root `README.md`: the games, the install and the connection, short. A Unity game's README: its actions, their game calls, how to test it locally, and "Checked in the game". The Minecraft README: its install, commands and what Tokio's steps do in the world.
+  - The root `README.md`: the games, the install and the connection, short. A native mod's README: its actions, their game calls, how to test it locally, and "Checked in the game". The Minecraft README: its install, commands and what Tokio's steps do in the world.
   - `PROTOCOL.md` or `minecraft/PROTOCOL.md` when what crosses the socket changes.
   - `AGENTS.md` for what crosses areas, `.claude/rules/<topic>.md` for one area (keep its `paths` right; a new area gets its own rule), and `.claude/skills/<name>/SKILL.md` when a procedure changed.
   - `THIRD_PARTY_NOTICES.md` (or the Minecraft mod's) when what a mod holds or links against changes.
 - **Tokio, `../tokio`** (read its `AGENTS.md` first):
-  - A Unity game's action added, removed or changed: `MOD_ACTIONS` and the locale names in English and Spanish, MCP's notes (`PLAYROOMS_ACTIONS`-style lines in `src/main/mcp/tools/games.ts`), and its `.claude/rules/mods.md` for the game's calls.
-  - The protocol: its mods socket and `.claude/rules/mods.md` (Unity games), or `MinecraftConnection` and `.claude/rules/minecraft-connection.md` (Minecraft), changed together with this repo.
+  - A native mod's action added, removed or changed: `MOD_ACTIONS` and the locale names in English and Spanish, MCP's notes (`PLAYROOMS_ACTIONS`-style lines in `src/main/mcp/tools/games.ts`), and its `.claude/rules/mods.md` for the game's calls.
+  - The protocol: its mods socket and `.claude/rules/mods.md` (native mods), or `MinecraftConnection` and `.claude/rules/minecraft-connection.md` (Minecraft), changed together with this repo.
   - The catalog's format or a release's file names: its mods catalog parser and `.claude/rules/mod-installs.md`.
   - A new game: the `add-game` skill.
 - **The website, `../tokio-web`** (read its `AGENTS.md` first): the game's own page, `src/content/docs/docs/features/games/<game>.mdx` and its Spanish copy in `src/content/docs/es/docs/`, for its actions and what's particular to it; `_setup.mdx` beside them for what every mod's install shares; `src/lib/release.ts` (`getModDownload`) when release file names or tags change.

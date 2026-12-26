@@ -1,15 +1,15 @@
 ---
 name: add-game
-description: "Add a Unity game to Tokio end to end: check it can load the native DLL, find its types, add its crate on the shared core, its first actions checked in the game, then Tokio's side, the website and its first release. Use when the user wants a new game driven from Tokio."
+description: "Add a Unity or Godot game to Tokio end to end: check it can load the native DLL, find its types, add its crate on the shared core, its first actions checked in the game, then Tokio's side, the website and its first release. Use when the user wants a new game driven from Tokio."
 ---
 
-# Add a Unity game
+# Add a Unity or Godot game
 
 ## 1. Check the game
 
-- Its engine: `GameAssembly.dll` and `<Game>_Data/il2cpp_data` mean IL2CPP; `MonoBleedingEdge` and `<Game>_Data/Managed` mean Mono. Both work with the core's runtime API.
+- Its engine: `GameAssembly.dll` and `<Game>_Data/il2cpp_data` mean IL2CPP; `MonoBleedingEdge` and `<Game>_Data/Managed` mean Mono. Both work with the core's runtime API. No `UnityPlayer.dll`, and a `.pck` beside the exe or a very big exe, means Godot, whose mod is a script (`native/drinktheocean`).
 - Its Unity version: `strings -n 8 UnityPlayer.dll | grep -m1 -E '^[0-9]{4}\.[0-9]+\.[0-9]+[a-z][0-9]+'`.
-- That `UnityPlayer.dll` imports `VERSION.dll` (`strings -n 6 UnityPlayer.dll | grep -ix version.dll`); otherwise the loader needs another DLL Windows doesn't load from the system folder.
+- That `UnityPlayer.dll` imports `VERSION.dll` (`strings -n 6 UnityPlayer.dll | grep -ix version.dll`); otherwise the loader needs another DLL Windows doesn't load from the system folder. In a Godot game, that one of its extensions' DLLs imports it, and that the game does without that extension: the mod takes its place.
 - Its studio (`<Game>_Data/app.info`) and whether it has a mod policy. Ask the user before releasing a mod for it: they may want to ask its developer first.
 - Whether it reports crashes to its developers (a Sentry or crash reporter assembly): a crash while testing reaches them.
 
@@ -19,9 +19,9 @@ Use the dumper (AGENTS.md, Finding a game's types). Look for the session or serv
 
 ## 3. The crate
 
-- Copy `native/ballpicker` (Mono) or `native/playrooms` (IL2CPP) to `native/<game>`: package `tokio-<game>`, lib `tokio_<game>`, version 0.1.0; add it to the workspace's `members`.
-- Its `main!`: the id (one lowercase word, stable for good: Tokio's URLs and the socket's path use it), the name, the stem `Tokio<Game>` (its ini, log and User-Agent), the exe, the catalog, `start` (its tick source), `run` and `tick`.
-- Its tick source: a MonoBehaviour's Update swapped (IL2CPP, as Playrooms) or `unity::call_each_frame` (Mono, as Ball Picker). If it ticks on menus too, `run` answers `not_in_game` outside play itself.
+- Copy `native/ballpicker` (Mono), `native/playrooms` (IL2CPP) or `native/drinktheocean` (Godot) to `native/<game>`: package `tokio-<game>`, lib `tokio_<game>`, version 0.1.0; add it to the workspace's `members`.
+- Its `main!`: in a Godot game first `godot:` with that extension's entry point (its `.gdextension` file or the DLL's exports name it), then the id (one lowercase word, stable for good: Tokio's URLs and the socket's path use it), the name, the stem `Tokio<Game>` (its ini, log and User-Agent), the exe, the catalog, `start` (its tick source), `run` and `tick`.
+- Its tick source: a MonoBehaviour's Update swapped (IL2CPP, as Playrooms) or `unity::call_each_frame` (Mono, as Ball Picker). Godot calls the mod by itself. If it ticks on menus too, `run` answers `not_in_game` outside play itself.
 - Its README: what it is, how to test it locally, how it loads, each action's game call, and "Checked in the game". Add the game to the root README's table, `release.yml`'s tag patterns and the `release` skill.
 - A rule `.claude/rules/<game>.md` with its `paths`, and a line for it in AGENTS.md's Topic rules.
 

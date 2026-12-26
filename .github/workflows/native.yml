@@ -1,6 +1,6 @@
 name: Native
 
-# The Unity games' mods: the Cargo workspace in native/. They need no game files, so CI builds the
+# The native mods: the Cargo workspace in native/. They need no game files, so CI builds the
 # release DLLs too.
 on:
   push:

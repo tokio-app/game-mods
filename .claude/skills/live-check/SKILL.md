@@ -7,7 +7,7 @@ description: "Check a mod in the real game: put the built DLL or jar in place, h
 
 Only the user starts the games. Ask before each check, and say what they'll see and when to close the game.
 
-## A Unity game
+## A native mod
 
 1. Build it (`cargo build --release` in `native/`).
 2. Ask the user to close the game: Windows keeps `version.dll` in use while it runs. Then copy `native/target/release/tokio_<game>.dll` into the game's folder as `version.dll` (Steam: `C:\Program Files (x86)\Steam\steamapps\common\<game folder>`), and compare the two files (`cmp`).
@@ -16,8 +16,9 @@ Only the user starts the games. Ask before each check, and say what they'll see 
 5. Ask the user what they saw for what replies can't show: the screen coming back after a jumpscare, a notice, the money changing. Replies only say the game took the action.
 6. Read the logs:
    - The mod's: `Tokio<Game>.log` next to the game's exe, started over at each start of the game. It shows the version, "Connecting", "Connected" and failures; nothing about each action that worked.
-   - The game's: `%USERPROFILE%\AppData\LocalLow\<company>\<product>\Player.log` (the company is in `<Game>_Data\app.info`), and `Player-prev.log` for the run before. Look for exceptions and for "Collecting from unknown thread".
-7. Record what passed in the game's README, "Checked in the game", with the date.
+   - The game's: `%USERPROFILE%\AppData\LocalLow\<company>\<product>\Player.log` (the company is in `<Game>_Data\app.info`), and `Player-prev.log` for the run before. A Godot game's: `%APPDATA%\Godot\app_userdata\<name>\logs\godot.log`, the older ones beside it. Look for exceptions and for "Collecting from unknown thread".
+7. Try each action once right after a start of the game, while another save loads and late in the game too: what a game makes on first use, throws away or changes on the way has crashed it, or left an action with nothing to show.
+8. Record what passed in the game's README, "Checked in the game", with the date.
 
 ## The Minecraft mod
 
@@ -29,7 +30,8 @@ Run Tokio with **Minecraft** on and the mod's dev client (`./gradlew runClient` 
 2. Read the dump's exception record (the minidump's stream 6: the code, the faulting address, and the thread's registers in its context). An access violation reading a small or truncated address points at a bad pointer passed to the runtime.
 3. Map the mod's frames: build once with `-C link-arg=/MAP` (same code, so the offsets hold), then find each frame's offset from the DLL's base in the map. Inlined closures carry their parent's name.
 4. Disassemble the runtime function it died in from the game's `GameAssembly.dll` (its exports name the API functions): that's how the 32-bit GC handle crash was found (`native.md`).
-5. Fix the cause, rebuild, copy, and check again. Keep scripts used for this in the scratchpad.
+5. A Godot game has no crash folder: Windows may keep a dump in `%LOCALAPPDATA%\CrashDumps`. A test copy of the DLL with a vectored exception handler (`AddVectoredExceptionHandler`) can ask `Engine.capture_script_backtraces()` for the script's line as it crashes.
+6. Fix the cause, rebuild, copy, and check again. Keep scripts used for this in the scratchpad.
 
 ## Done when
 

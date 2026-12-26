@@ -10,7 +10,7 @@ BALL PICKER - Clean Up the Golf Yard (Steam 5035380, `BallPicker.exe`; Unity 600
 ## What's decided
 
 - The first version has four kinds of actions: money, ball chaos (a ball rain, emptying the bag), player chaos (camera shake, spinning, teleporting, out of the cart, the cart recalled, flying for a while) and timed boosts (upgrades changed for N seconds) (the user's call). Each joins Tokio's `MOD_ACTIONS.ballpicker` only once it works in the game.
-- It's released as `tokio-ballpicker-<version>.zip` holding `version.dll`, like every Unity game (the user's call).
+- It's released as `tokio-ballpicker-<version>.zip` holding `version.dll`, like every native mod (the user's call).
 - The ball rain is the main reason for this mod, and it drops real balls: moved from the last yards, then new ones in the places of collected balls. Both stay in the save. It has no cap: that's up to the streamer (the user's calls).
 - Money is in dollars: the game keeps cents (`Economy.CentsPerDollar`). `money_take` takes what's there when the amount is more than the balance.
 

@@ -1,6 +1,6 @@
 ---
 name: release
-description: "Publish a version of one game's Tokio mod (minecraft, playrooms, ballpicker, peak, onemillioncoins, shredabillion, quadrillioncarrots). Bumps its version, previews the notes, commits and tags <game>-v<version>, then, once the user pushes, watches the Release workflow until the GitHub release has its file and the catalog. Use only when the user asks for a release."
+description: "Publish a version of one game's Tokio mod (minecraft, playrooms, ballpicker, peak, onemillioncoins, shredabillion, quadrillioncarrots, drinktheocean). Bumps its version, previews the notes, commits and tags <game>-v<version>, then, once the user pushes, watches the Release workflow until the GitHub release has its file and the catalog. Use only when the user asks for a release."
 argument-hint: "<game> [version]"
 disable-model-invocation: true
 ---
@@ -12,7 +12,7 @@ A release is what players download, and what Tokio installs and updates from, as
 ## Where things stand
 
 - Minecraft: !`sed -n 's/^version=//p' minecraft/gradle.properties`
-- Unity games: !`grep -H '^version' native/*/Cargo.toml`
+- Native mods: !`grep -H '^version' native/*/Cargo.toml`
 - Last tags: !`git tag --sort=-creatordate | head -6`
 - Branch: !`git status --short --branch`
 
@@ -22,7 +22,7 @@ A release is what players download, and what Tokio installs and updates from, as
 2. Pick the version: the argument if there is one, otherwise propose one from the game's Conventional Commits since its last tag (`bash scripts/release-notes.sh <game>`): while the version is `0.x`, a `feat!:` or other breaking change bumps the minor, anything else the patch. A new first number is a breaking update, which Tokio never installs on its own. Confirm it with the user.
 3. Run the checks:
    - Minecraft, with JDK 25 (in Git Bash, `export JAVA_HOME="/c/Program Files/Microsoft/jdk-25.0.4.101-hotspot"`), in `minecraft/`: `./gradlew build` passes, and `build/libs/tokio-<version>.jar` holds only `com/ialfaro/tokio/`, `assets/tokio/`, `fabric.mod.json`, `tokio.mixins.json`, `LICENSE_tokio` and the manifest (`unzip -l`).
-   - A Unity game, in `native/`: `cargo fmt --check`, `cargo clippy --workspace --release -- -D warnings`, `cargo test --workspace`, then `cargo build --release -p tokio-<game>`, and the DLL holds its marker (`grep -a -o 'TokioMod/<game>/[0-9.]*' target/release/tokio_<game>.dll`). A change to the mod's actions was checked in the game first (its README's "Checked in the game").
+   - A native mod, in `native/`: `cargo fmt --check`, `cargo clippy --workspace --release -- -D warnings`, `cargo test --workspace`, then `cargo build --release -p tokio-<game>`, and the DLL holds its marker (`grep -a -o 'TokioMod/<game>/[0-9.]*' target/release/tokio_<game>.dll`). A change to the mod's actions was checked in the game first (its README's "Checked in the game").
 4. Show the notes: `bash scripts/release-notes.sh <game>`. A wrong one can be fixed in the release on GitHub afterwards, and a rerun keeps the edit.
 5. Change only the version (`version` in `minecraft/gradle.properties`, or in `native/<game>/Cargo.toml`, whose DLL's marker and User-Agent take it), and commit it as `chore(release): <game> <version>`, subject only.
 6. Tag it: `git tag <game>-v<version>`, lightweight. The workflow fails when the tag doesn't match the version.
