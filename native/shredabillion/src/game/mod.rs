@@ -161,6 +161,11 @@ pub fn tick(_: Obj) {
     }
 }
 
+/// Drops the money still to move or to come down.
+pub fn stop() {
+    bills::stop();
+}
+
 /// After the game placed the camera and worked out what the player has unlocked, on every frame.
 pub fn late_tick() {
     static VIEW: Once = Once::new();

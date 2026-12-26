@@ -23,6 +23,7 @@ tokio_mod_core::main! {
     start: start,
     run: game::run,
     tick: game::tick,
+    stop: game::stop,
 }
 
 /// A method Unity calls by itself, as IL2CPP compiles it: the object, then the method's own info.

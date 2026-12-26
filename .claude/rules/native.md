@@ -44,6 +44,7 @@ Everything here is about the Unity games, but for what says Godot: a Godot game 
 ## Requests and timings (a contract with Tokio's timeouts)
 
 - `jobs::frame` runs every queued request, then the game's `tick`. The tick source decides when actions can run at all: Playrooms' ticks only during a shift, Ball Picker's on every frame, so Ball Picker's `run` answers `not_in_game` itself outside a session.
+- **What takes more than a frame needs a limit and a `stop`.** An action answers once it's queued, so from then on only the mod can end it. In Playrooms, a rain of 1.8 million balls fell for the rest of a LIVE, and only closing the game ended it. The game's `stop` drops all of it; a mod whose actions are done at once has an empty one (PEAK, Drink the Ocean).
 - Tokio fails a step with no answer after 10 s, so work that waited over 9 s (`MAX_WAIT`) answers `failed` and never runs late.
 - With no tick for 1 s (`NO_SHIFT_AFTER`), the watchdog answers a request itself: `busy` within 60 s of the last tick (`LOADING_FOR`: nothing ticks while the next shift loads), else `not_in_game`.
 - `busy` is the event queue's signal: Tokio sends the step again every second with no time limit, one queue per action, and nothing is dropped for a busy game (the user's call). Answer `busy` only for what clears by itself soon (a scare playing, dying, loading, the game's own busy check); `not_now` is final.

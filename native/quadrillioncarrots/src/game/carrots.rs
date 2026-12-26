@@ -199,6 +199,11 @@ const REACH: f32 = 6.0;
 // few may be anywhere
 const TRIES: u32 = 8;
 
+/// The carrots still to move stay where they are, and the rest of a rain or a burst doesn't come.
+pub fn stop() {
+    MOVING.take();
+}
+
 /// The next batches, on every frame while there are any. One that fails ends them all.
 pub fn tick() -> Result<(), String> {
     if MOVING.with_borrow(|moving| moving.selling <= 0 && moving.raining <= 0 && moving.bursting <= 0) {

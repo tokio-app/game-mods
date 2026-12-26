@@ -77,6 +77,11 @@ fn fewer(sent: &'static std::thread::LocalKey<RefCell<Vec<Pin>>>) -> bool {
     any
 }
 
+/// No more exploding carrots come.
+pub fn stop() {
+    COMING.take();
+}
+
 /// On every frame: sends the next exploding carrot, wakes the mandrakes that just appeared, and forgets the
 /// ones of ours that are gone.
 pub fn tick() -> Result<(), String> {

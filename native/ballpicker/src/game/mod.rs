@@ -69,6 +69,11 @@ pub fn tick(_: Obj) {
     }
 }
 
+/// Drops what's still to fall.
+pub fn stop() {
+    balls::stop();
+}
+
 fn ui_state(session: Obj) -> Result<i32, String> {
     unbox::<i32>(method!("GolfYard.Gameplay", "GameSession", "get_State", 0)?.call(session, &mut [])?)
 }

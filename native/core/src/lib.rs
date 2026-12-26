@@ -81,6 +81,9 @@ pub struct Game {
     pub run: fn(&Request, Obj) -> Reply,
     /// The work spread over frames, after the frame's requests ran.
     pub tick: fn(Obj),
+    /// Drops what's still to come of what ran, like the rest of a rain. What's there already stays, and so do effects
+    /// with a time of their own. On the main thread, once Tokio is paused or gone.
+    pub stop: fn(),
 }
 
 static GAME: OnceLock<&'static Game> = OnceLock::new();

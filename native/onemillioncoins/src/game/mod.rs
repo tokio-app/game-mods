@@ -145,6 +145,11 @@ pub fn tick(_: Obj) {
     }
 }
 
+/// Drops the coins still to move.
+pub fn stop() {
+    coins::stop();
+}
+
 /// The parts of the vault being played. Its pointers are good for this frame only.
 pub struct Scene {
     controller: Obj,

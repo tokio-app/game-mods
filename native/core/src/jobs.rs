@@ -8,6 +8,7 @@ use crate::protocol::{self, Parsed, Reply, Request, BUSY, FAILED, NOT_IN_GAME};
 use crate::queue::Queue;
 use crate::runtime::Obj;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -15,9 +16,13 @@ use std::time::{Duration, Instant};
 struct Job {
     request: Request,
     outbox: Outbox,
+    // The stops before it
+    stops: u32,
 }
 
 static JOBS: Queue<Job> = Queue::new();
+// How many stops came. A game that runs no frames stops on its next one
+static STOPS: AtomicU32 = AtomicU32::new(0);
 
 // No tick for this long means the game isn't where actions run: its main menu, or loading
 const NO_SHIFT_AFTER: Duration = Duration::from_secs(1);
@@ -32,12 +37,24 @@ pub(crate) fn handle(text: &str, outbox: &Outbox) {
     static CATALOG: OnceLock<Vec<(&str, bool)>> = OnceLock::new();
     let Some(game) = crate::game() else { return };
     match protocol::parse(text, CATALOG.get_or_init(game.catalog)) {
-        Parsed::Request(request) => JOBS.push(Job { request, outbox: outbox.clone() }),
+        Parsed::Request(request) => {
+            JOBS.push(Job { request, outbox: outbox.clone(), stops: STOPS.load(Ordering::SeqCst) })
+        }
+        Parsed::Stop(id) => {
+            stop();
+            let _ = outbox.send(Some(Reply::Done.to_json(id)));
+        }
         Parsed::Refuse(id, reply) => {
             let _ = outbox.send(Some(reply.to_json(id)));
         }
         Parsed::Ignore => log::write("Ignored a message from Tokio without a valid id."),
     }
+}
+
+/// Nothing more comes of what was sent so far, like the rest of a rain: Tokio asks for it when the streamer pauses it or
+/// turns the action off, and is gone when they close it. On the socket's thread.
+pub(crate) fn stop() {
+    STOPS.fetch_add(1, Ordering::SeqCst);
 }
 
 /// Without ticks nothing takes the queue, so a request that saw none for a second is answered here.
@@ -71,7 +88,7 @@ pub fn frame(context: Obj) {
 fn tick(context: Obj) {
     let Some(game) = crate::game() else { return };
     *LAST_TICK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-    for (job, queued) in JOBS.take_all() {
+    let run = |(job, queued): (Job, Instant)| {
         let reply = if queued.elapsed() > MAX_WAIT {
             Reply::fail(FAILED, format!("The game was busy for over {} s.", MAX_WAIT.as_secs()))
         } else {
@@ -79,13 +96,58 @@ fn tick(context: Obj) {
                 .unwrap_or_else(|_| Reply::fail(FAILED, "The mod panicked."))
         };
         let _ = job.outbox.send(Some(reply.to_json(job.request.id)));
+    };
+    static STOPPED: AtomicU32 = AtomicU32::new(0);
+    // In this order: no job in the list came after a stop that isn't counted yet
+    let jobs = JOBS.take_all();
+    let stops = STOPS.load(Ordering::SeqCst);
+    let (before, after): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|(job, _)| job.stops != stops);
+    before.into_iter().for_each(run);
+    if STOPPED.swap(stops, Ordering::SeqCst) != stops {
+        (game.stop)();
     }
+    after.into_iter().for_each(run);
     (game.tick)(context);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stop_ends_what_came_before_it_and_nothing_after() {
+        static RAN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+        let ran = |what: &str| RAN.lock().unwrap().push(what.to_string());
+        static GAME: crate::Game = crate::Game {
+            engine: crate::Engine::Unity,
+            id: "test",
+            version: "0.0.0",
+            name: "Test",
+            stem: "TokioTest",
+            exe: "Test.exe",
+            catalog: || vec![("before", false), ("after", false)],
+            start: || Ok(()),
+            run: |request, _| {
+                RAN.lock().unwrap().push(request.action.clone());
+                Reply::Done
+            },
+            tick: |_| (),
+            stop: || RAN.lock().unwrap().push("stop".into()),
+        };
+        let _ = crate::GAME.set(&GAME);
+        let (outbox, replies) = std::sync::mpsc::channel();
+        for (id, action) in ["before", "stop", "stop", "after"].iter().enumerate() {
+            handle(&format!(r#"{{"id":{},"action":"{action}"}}"#, id + 1), &outbox);
+        }
+        frame(std::ptr::null_mut());
+        ran("next frame");
+        frame(std::ptr::null_mut());
+        assert_eq!(*RAN.lock().unwrap(), ["before", "stop", "after", "next frame"]);
+        // Each got its answer, the stops too
+        let mut answers: Vec<_> = replies.try_iter().flatten().collect();
+        answers.sort();
+        assert_eq!(answers, [1, 2, 3, 4].map(|id| format!(r#"{{"id":{id},"ok":true}}"#)));
+    }
 
     #[test]
     fn a_request_without_ticks_waits_only_soon_after_a_tick() {

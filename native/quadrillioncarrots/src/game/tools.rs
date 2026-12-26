@@ -119,6 +119,11 @@ pub fn running(scene: &Scene, now: f64) -> Vec<(&'static str, f64)> {
     said(scene).iter().enumerate().filter_map(action).collect()
 }
 
+/// No more air strikes come.
+pub fn stop() {
+    COMING.take();
+}
+
 /// On every frame: ends what viewers said for now, and sends the next air strike.
 pub fn tick() -> Result<(), String> {
     let running = SAID.with_borrow(|(_, each)| each.iter().any(|said| said.until.on()));
