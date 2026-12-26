@@ -1,18 +1,21 @@
-//! What every Tokio mod for a Unity game shares, whatever the game: the version.dll proxy, the
-//! loader that gets into the game's runtime, one API over that runtime (IL2CPP or Mono), the
-//! socket to Tokio and its protocol, and the queue that hands requests to the game's main thread.
+//! What every native Tokio mod shares, whatever the game: the version.dll proxy, the way into the
+//! game's engine, the socket to Tokio and its protocol, and the queue that hands requests to the
+//! game's main thread. For Unity games also one API over their runtime (IL2CPP or Mono), and for
+//! Godot games a node with a script (`godot`).
 //!
 //! A game crate describes itself with `main!`, which writes its DllMain and its exports:
 //!
 //! - `DllMain` has the loader hook UnityPlayer.dll's imports, so that when Unity asks the runtime
 //!   for its init function it gets the loader's, which calls the real one and then sets up on the
-//!   main thread (`setup`).
+//!   main thread (`setup`). In a Godot game the DLL becomes one of the engine's extensions, and sets
+//!   up at the first frame.
 //! - The game's `start` hooks a per-frame tick source, which calls `frame` on the main thread.
 //!   `frame` runs the queued requests with the game's `run`, then the game's own `tick`.
 //! - The socket to Tokio runs on its own threads, which never touch the runtime: its garbage
 //!   collector stops the game when a thread it doesn't know allocates.
 
 pub mod connection;
+pub mod godot;
 mod jobs;
 mod loader;
 pub mod log;
@@ -34,6 +37,7 @@ use std::sync::OnceLock;
 
 extern "system" {
     fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+    fn GetModuleHandleExW(flags: u32, address: *const c_void, module: *mut *mut c_void) -> i32;
     fn DisableThreadLibraryCalls(module: *mut c_void) -> i32;
     fn GetPrivateProfileStringW(
         section: *const u16,
@@ -46,8 +50,18 @@ extern "system" {
     pub(crate) fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
 }
 
+/// What a game is made with, which decides how the DLL gets in.
+pub enum Engine {
+    Unity,
+    /// Godot 4, with the entry point of the extension whose place the DLL takes (`godot`).
+    Godot {
+        entry: &'static str,
+    },
+}
+
 /// A game, as its crate describes it to `main!`.
 pub struct Game {
+    pub engine: Engine,
     /// Its id in Tokio, the socket's path (`playrooms`).
     pub id: &'static str,
     pub version: &'static str,
@@ -59,10 +73,11 @@ pub struct Game {
     pub exe: &'static str,
     /// Every action id Tokio may send, and whether it takes an amount.
     pub catalog: fn() -> Vec<(&'static str, bool)>,
-    /// Hooks the per-frame tick source, which calls `frame`. On the main thread, the runtime loaded.
+    /// Hooks the per-frame tick source, which calls `frame`, or adds the game's node in Godot, whose frames call it
+    /// anyway. On the main thread, the runtime loaded.
     pub start: fn() -> Result<(), String>,
     /// Runs one request on the main thread. The second argument is what the tick source passed to
-    /// `frame`.
+    /// `frame`, null in a Godot game.
     pub run: fn(&Request, Obj) -> Reply,
     /// The work spread over frames, after the frame's requests ran.
     pub tick: fn(Obj),
@@ -91,10 +106,23 @@ pub unsafe fn dll_main(game: &'static Game, module: *mut c_void, reason: u32) ->
         let n = GetModuleFileNameW(std::ptr::null_mut(), name.as_mut_ptr(), 1024) as usize;
         // Only in the game: its crash handler loads this folder's version.dll too
         if String::from_utf16_lossy(&name[..n]).to_lowercase().ends_with(&game.exe.to_lowercase()) {
-            loader::hook_unity();
+            stay_loaded(module);
+            match game.engine {
+                Engine::Unity => loader::hook_unity(),
+                Engine::Godot { entry } => godot::hook(entry),
+            }
         }
     }
     1
+}
+
+/// Keeps the DLL until the process ends. The exe goes on calling what's hooked, and the threads run in here, but
+/// Windows would unload it with the DLL that imported it: Godot unloads its extensions as it closes, and the game
+/// crashed there every time.
+unsafe fn stay_loaded(module: *mut c_void) {
+    // GET_MODULE_HANDLE_EX_FLAG_PIN | FROM_ADDRESS
+    let mut pinned = std::ptr::null_mut();
+    GetModuleHandleExW(0x1 | 0x4, module, &mut pinned);
 }
 
 /// Loads the runtime with `init`, hooks the game's tick source and starts connecting to Tokio. On
@@ -163,15 +191,21 @@ macro_rules! marker {
 }
 
 /// A game crate's DllMain, its version.dll exports and its marker (`MARKER`), from its description:
-/// `id` and the other fields of `Game` but `version`, which is the crate's.
+/// `id` and the other fields of `Game` but `version`, which is the crate's, and `engine`. That's Unity
+/// unless it starts with `godot` and the entry point of the extension whose place the DLL takes.
 #[macro_export]
 macro_rules! main {
-    (id: $id:literal, $($field:ident: $value:expr),* $(,)?) => {
+    (@ $engine:expr, $id:literal, $($field:ident: $value:expr),*) => {
         // Kept whole in the DLL, where Tokio looks for it
         #[used]
         pub static MARKER: &str = $crate::marker!($id);
 
-        static GAME: $crate::Game = $crate::Game { id: $id, version: env!("CARGO_PKG_VERSION"), $($field: $value),* };
+        static GAME: $crate::Game = $crate::Game {
+            engine: $engine,
+            id: $id,
+            version: env!("CARGO_PKG_VERSION"),
+            $($field: $value),*
+        };
 
         /// # Safety
         /// Called by Windows' loader only.
@@ -182,5 +216,11 @@ macro_rules! main {
         }
 
         $crate::version_dll_exports!();
+    };
+    (id: $id:literal, $($field:ident: $value:expr),* $(,)?) => {
+        $crate::main!(@ $crate::Engine::Unity, $id, $($field: $value),*);
+    };
+    (godot: $entry:literal, id: $id:literal, $($field:ident: $value:expr),* $(,)?) => {
+        $crate::main!(@ $crate::Engine::Godot { entry: $entry }, $id, $($field: $value),*);
     };
 }
