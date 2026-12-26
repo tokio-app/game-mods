@@ -19,7 +19,7 @@ if [ "$game" = minecraft ]; then
 	title="Tokio for Minecraft"
 	about="The Fabric mod that connects your Minecraft: Java Edition $minecraft world to Tokio. Put the jar in your \`mods\` folder, with Fabric Loader and Fabric API."
 else
-	# The shared core goes into every Unity game's DLL
+	# The shared core goes into every native mod's DLL
 	paths=("native/$game" native/core)
 	title=$(sed -n '1s/^# //p' "native/$game/README.md" | tr -d '\r')
 	about="Unzip \`version.dll\` into the game's folder, next to its exe."

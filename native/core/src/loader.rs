@@ -34,7 +34,7 @@ pub(crate) unsafe fn hook_unity() {
         ("LoadLibraryExW", load_library_hook::<3> as *const () as usize),
     ];
     for ((function, to), next) in hooks.into_iter().zip(&NEXT_LOAD_LIBRARY) {
-        hook_import("UnityPlayer.dll", "kernel32.dll", function, to, next);
+        hook_import(Some("UnityPlayer.dll"), "kernel32.dll", function, to, next);
     }
 }
 
@@ -50,7 +50,7 @@ unsafe extern "system" fn load_library_hook<const I: usize>(name: usize, file: u
     static HOOKED: AtomicBool = AtomicBool::new(false);
     if !HOOKED.swap(true, Ordering::SeqCst) {
         let to = get_proc_address_hook as *const () as usize;
-        hook_import("UnityPlayer.dll", "kernel32.dll", "GetProcAddress", to, &NEXT_GET_PROC_ADDRESS);
+        hook_import(Some("UnityPlayer.dll"), "kernel32.dll", "GetProcAddress", to, &NEXT_GET_PROC_ADDRESS);
     }
     let next: unsafe extern "system" fn(usize, usize, usize) -> usize =
         std::mem::transmute(NEXT_LOAD_LIBRARY[I].load(Ordering::SeqCst));
@@ -58,9 +58,16 @@ unsafe extern "system" fn load_library_hook<const I: usize>(name: usize, file: u
 }
 
 /// Points one entry of a module's import table at another function, with what it pointed at kept in
-/// `next` for that function to call.
-unsafe fn hook_import(module: &str, dll: &str, function: &str, to: usize, next: &AtomicUsize) -> bool {
-    let base = GetModuleHandleW(crate::wide(module).as_ptr()) as *const u8;
+/// `next` for that function to call. Without a module it's the exe's.
+pub(crate) unsafe fn hook_import(
+    module: Option<&str>,
+    dll: &str,
+    function: &str,
+    to: usize,
+    next: &AtomicUsize,
+) -> bool {
+    let module = module.map(crate::wide);
+    let base = GetModuleHandleW(module.as_ref().map_or(std::ptr::null(), |name| name.as_ptr())) as *const u8;
     if base.is_null() {
         return false;
     }
@@ -70,8 +77,10 @@ unsafe fn hook_import(module: &str, dll: &str, function: &str, to: usize, next: 
     let mut descriptor = base.add(imports) as *const u32;
     while descriptor.add(3).read_unaligned() != 0 {
         let name = CStr::from_ptr(base.add(descriptor.add(3).read_unaligned() as usize) as *const c_char);
-        if name.to_string_lossy().eq_ignore_ascii_case(dll) {
-            let names = base.add(descriptor.read_unaligned() as usize) as *const u64;
+        // Some linkers leave the list of names out
+        let names = descriptor.read_unaligned() as usize;
+        if names != 0 && name.to_string_lossy().eq_ignore_ascii_case(dll) {
+            let names = base.add(names) as *const u64;
             let slots = base.add(descriptor.add(4).read_unaligned() as usize) as *mut usize;
             let mut i = 0;
             while names.add(i).read_unaligned() != 0 {
@@ -225,9 +234,14 @@ mod tests {
         let exe = exe.file_name().unwrap().to_str().unwrap();
         unsafe {
             let before = GetDoubleClickTime();
-            assert!(hook_import(exe, "user32.dll", "GetDoubleClickTime", one_more as *const () as usize, &NEXT));
+            let to = one_more as *const () as usize;
+            assert!(hook_import(Some(exe), "user32.dll", "GetDoubleClickTime", to, &NEXT));
             assert_eq!(GetDoubleClickTime(), before + 1);
-            assert!(!hook_import(exe, "user32.dll", "NoSuchImport", 1, &AtomicUsize::new(0)));
+            assert!(!hook_import(Some(exe), "user32.dll", "NoSuchImport", 1, &AtomicUsize::new(0)));
+            // Without a name it's the exe: back to what it was
+            let was = NEXT.load(Ordering::SeqCst);
+            assert!(hook_import(None, "user32.dll", "GetDoubleClickTime", was, &AtomicUsize::new(0)));
+            assert_eq!(GetDoubleClickTime(), before);
         }
     }
 }

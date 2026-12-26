@@ -11,24 +11,25 @@ Mods that connect games to [Tokio](https://tokio.ialfaro.com), so your LIVE's gi
 | [One Million Coins](https://store.steampowered.com/app/5258340/)   | `tokio-onemillioncoins-<version>.zip`    | [native/onemillioncoins](native/onemillioncoins/README.md)       |
 | [SHRED A BILLION](https://store.steampowered.com/app/5472080/)     | `tokio-shredabillion-<version>.zip`      | [native/shredabillion](native/shredabillion/README.md)           |
 | [Quadrillion Carrots](https://store.steampowered.com/app/5152560/) | `tokio-quadrillioncarrots-<version>.zip` | [native/quadrillioncarrots](native/quadrillioncarrots/README.md) |
+| [Drink the Ocean](https://store.steampowered.com/app/3498670/)     | `tokio-drinktheocean-<version>.zip`      | [native/drinktheocean](native/drinktheocean/README.md)           |
 
-Each game's mod has its own releases, tagged `<game>-v<version>`: [Minecraft's](https://github.com/tokio-app/game-mods/releases?q=minecraft&expanded=true), [Playrooms'](https://github.com/tokio-app/game-mods/releases?q=playrooms&expanded=true), [Ball Picker's](https://github.com/tokio-app/game-mods/releases?q=ballpicker&expanded=true), [PEAK's](https://github.com/tokio-app/game-mods/releases?q=peak&expanded=true), [One Million Coins'](https://github.com/tokio-app/game-mods/releases?q=onemillioncoins&expanded=true), [Shred a Billion's](https://github.com/tokio-app/game-mods/releases?q=shredabillion&expanded=true), [Quadrillion Carrots'](https://github.com/tokio-app/game-mods/releases?q=quadrillioncarrots&expanded=true). Minecraft's install and its commands are in [its README](minecraft/README.md); the rest of this page is about the Unity games.
+Each game's mod has its own releases, tagged `<game>-v<version>`: [Minecraft's](https://github.com/tokio-app/game-mods/releases?q=minecraft&expanded=true), [Playrooms'](https://github.com/tokio-app/game-mods/releases?q=playrooms&expanded=true), [Ball Picker's](https://github.com/tokio-app/game-mods/releases?q=ballpicker&expanded=true), [PEAK's](https://github.com/tokio-app/game-mods/releases?q=peak&expanded=true), [One Million Coins'](https://github.com/tokio-app/game-mods/releases?q=onemillioncoins&expanded=true), [Shred a Billion's](https://github.com/tokio-app/game-mods/releases?q=shredabillion&expanded=true), [Quadrillion Carrots'](https://github.com/tokio-app/game-mods/releases?q=quadrillioncarrots&expanded=true), [Drink the Ocean's](https://github.com/tokio-app/game-mods/releases?q=drinktheocean&expanded=true). Minecraft's install and its commands are in [its README](minecraft/README.md); the rest of this page is about the other games.
 
 ## Install
 
 Windows only, like the games.
 
 1. Download the game's zip from its releases, and unzip `version.dll` from it.
-2. Put `version.dll` in the game's folder, next to its exe (`Playrooms.exe`, `BallPicker.exe`, `PEAK.exe`, `One Million Coins.exe`, `ShredABillion.exe` or `Quadrillion_Carrots.exe`). In Steam: right-click the game, **Manage → Browse local files**.
+2. Put `version.dll` in the game's folder, next to its exe (`Playrooms.exe`, `BallPicker.exe`, `PEAK.exe`, `One Million Coins.exe`, `ShredABillion.exe`, `Quadrillion_Carrots.exe` or `DrinkTheOcean.exe`). In Steam: right-click the game, **Manage → Browse local files**.
 
 That's all: there's nothing else to install. To uninstall, delete `version.dll`. Close the game before you replace or delete it: Windows keeps it in use while the game runs.
 
 ## Connect
 
 1. In Tokio, open **Games** and turn the game on.
-2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. Actions run during a shift in Playrooms, in the yard in Ball Picker, on the island in PEAK, in the vault in One Million Coins and Shred a Billion, and in a loaded save in Quadrillion Carrots; at the main menu they don't.
+2. Start the game. The mod connects by itself, and keeps trying while Tokio isn't there. Actions run during a shift in Playrooms, in the yard in Ball Picker, on the island in PEAK, in the vault in One Million Coins and Shred a Billion, and in a loaded save in Quadrillion Carrots; at the main menu they don't. Drink the Ocean's wait until you're out of its menus.
 
-The mod writes what it does to `TokioPlayrooms.log`, `TokioBallPicker.log`, `TokioPeak.log`, `TokioOneMillionCoins.log`, `TokioShredABillion.log` or `TokioQuadrillionCarrots.log`, next to the game's exe.
+The mod writes what it does to `TokioPlayrooms.log`, `TokioBallPicker.log`, `TokioPeak.log`, `TokioOneMillionCoins.log`, `TokioShredABillion.log`, `TokioQuadrillionCarrots.log` or `TokioDrinkTheOcean.log`, next to the game's exe.
 
 ### Tokio on another PC
 
@@ -41,7 +42,7 @@ Address=192.168.1.20
 
 ## Build
 
-`AGENTS.md` has how to build and test, and `PROTOCOL.md` how the Unity games' mods and Tokio talk (Minecraft's is in `minecraft/PROTOCOL.md`).
+`AGENTS.md` has how to build and test, and `PROTOCOL.md` how these mods and Tokio talk (Minecraft's is in `minecraft/PROTOCOL.md`).
 
 ## License
 

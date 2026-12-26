@@ -6,16 +6,21 @@ paths:
   - "native/.cargo/**"
 ---
 
-# The Unity games' DLLs
+# The native mods' DLLs
+
+Everything here is about the Unity games, but for what says Godot: a Godot game shares the DLL, the socket and the request flow, not the runtime API.
 
 ## Loading
 
+- **The DLL pins itself** (`stay_loaded`) before it hooks anything: Windows would unload it with whatever imported it, while the exe goes on calling the hooks and our threads run in it. Godot unloads its extensions as it closes, and a game with a mod in it crashed there every time.
 - UnityPlayer.dll imports `version.dll`, which isn't one of Windows' known DLLs, so the game loads the one in its own folder. `version_dll_exports!()` passes Windows' 17 functions on to the real one in the system folder, so each game crate must invoke it (through `main!`): the exports live in the game's own DLL.
 - `DllMain` only patches UnityPlayer's `LoadLibrary` imports (`loader.rs`), and only in the game's exe (`Game.exe`): its crash handler loads the same folder's `version.dll`. Keep DllMain to that: it runs under Windows' loader lock, before UnityPlayer's own DllMain.
 - UnityPlayer's import of `GetProcAddress` is taken at its first `LoadLibrary`, never in `DllMain`: BepInEx's loader (`winhttp.dll`) takes the same import in its own `DllMain` and finds it by the function's address, so with ours already there BepInEx never started (0.1.1 and before). Ours calls what the import pointed at, BepInEx's hook included. Checked in PEAK with BepInExPack_PEAK 5.4.75301 (2026-12-24), and with Ball Picker's Mono in a stand-in; not yet in Playrooms, whose BepInEx 6 has the same loader.
 - **IL2CPP:** the wrapper for `il2cpp_init` calls the real one and sets up right after, on the main thread, with the game's assemblies loaded.
 - **Mono:** `mono_jit_init_version` only starts the runtime; Unity loads the assemblies later. So its wrapper loads the API and records the main thread, and setup waits for Unity's first `mono_runtime_invoke` on that thread once `UnityEngine.Application` resolves. Unity keeps the pointer it got, so that wrapper stays for good and only passes calls on after setup.
 - **Mono's setup never uses `UnityEngine.Application`** (looking the class up is fine): BepInEx 5 starts the player's plugins in its static constructor, which would run right there, before the engine is ready. So `call_each_frame` registers with `BeforeRenderHelper`, all that `Application.onBeforeRender` does.
+- **Godot** (`godot.rs`): the engine is in the exe, and one of its extensions imports `version.dll` (in Drink the Ocean, Sentry's). `DllMain` points the exe's import of `GetProcAddress` at ours, and when Godot asks for that extension's entry point it gets `enter`. So the DLL takes that extension's place, with Godot's table of functions, and the extension never starts: take one the game checks for and does without, like a crash reporter. Setup runs at the first frame, and `frame` on every one, menus included (`register_main_loop_callbacks`, in Godot 4.5 and later).
+- **A Godot game's mod is a script**: `start` has the game compile it and adds a node with it beside its scene (`Node::add`), and `run` calls it by name (`Node::call`). Its game's rule says what a script may never do in a release build.
 - The C runtime is linked in (`+crt-static`): the game can't start at all when `version.dll` fails to load, and players may not have the VC++ runtime.
 - Two cdylibs named `version` in one workspace overwrite each other's file, so each game's lib is `tokio_<game>` and the release renames it to `version.dll` (`releases.md`).
 

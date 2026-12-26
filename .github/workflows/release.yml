@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag <game>-v<version> matching the game's version (minecraft/gradle.properties or
 # native/<game>/Cargo.toml) to build and test that mod and publish a GitHub release with its file:
-# Minecraft's jar, or a Unity game's zip holding version.dll. Every release also carries mods.json,
+# Minecraft's jar, or a native mod's zip holding version.dll. Every release also carries mods.json,
 # the catalog Tokio installs the mods from (scripts/catalog.sh). A rerun only replaces the files, so
 # notes already edited in the release are kept. Run it by hand to rebuild the catalog alone.
 on:
@@ -16,6 +16,7 @@ on:
         "onemillioncoins-v*",
         "shredabillion-v*",
         "quadrillioncarrots-v*",
+        "drinktheocean-v*",
       ]
   workflow_dispatch:
 

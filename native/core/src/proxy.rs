@@ -25,15 +25,14 @@ pub fn real(name: &[u8]) -> *mut c_void {
 
 /// Windows' 17 version.dll functions, exported from the game crate's own DLL. Each calls Windows'
 /// own with the same arguments. Up to four go in registers on x64, so a pass-through of four
-/// pointers fits every function with that many; VerFindFile and VerInstallFile take 8.
+/// pointers fits every function with that many; GetFileVersionInfoEx takes 5, and VerFindFile and
+/// VerInstallFile 8: with fewer, a pass-through of eight only copies what's on the caller's stack.
 #[macro_export]
 macro_rules! version_dll_exports {
     () => {
         $crate::version_dll_exports!(@4
             GetFileVersionInfoA,
             GetFileVersionInfoByHandle,
-            GetFileVersionInfoExA,
-            GetFileVersionInfoExW,
             GetFileVersionInfoSizeA,
             GetFileVersionInfoSizeExA,
             GetFileVersionInfoSizeExW,
@@ -44,7 +43,14 @@ macro_rules! version_dll_exports {
             VerQueryValueA,
             VerQueryValueW
         );
-        $crate::version_dll_exports!(@8 VerFindFileA, VerFindFileW, VerInstallFileA, VerInstallFileW);
+        $crate::version_dll_exports!(@8
+            GetFileVersionInfoExA,
+            GetFileVersionInfoExW,
+            VerFindFileA,
+            VerFindFileW,
+            VerInstallFileA,
+            VerInstallFileW
+        );
     };
     (@4 $($name:ident),*) => {$(
         /// # Safety
