@@ -117,8 +117,7 @@ pub fn to_shredder(scene: &Scene, bills: i32) -> Done {
 pub fn back_to_pile(scene: &Scene, bills: i32) -> Done {
     host(scene)?;
     let vault = scene.pile()? as usize;
-    let coming: i64 = BACK.with_borrow(|back| back.iter().filter(|b| b.vault == vault).map(|b| b.bills).sum());
-    let bills = i64::from(bills).min(room()? - coming);
+    let bills = i64::from(bills).min(room(vault)?);
     if bills <= 0 {
         return Err(not_now("The vault is full."));
     }
@@ -129,9 +128,10 @@ pub fn back_to_pile(scene: &Scene, bills: i32) -> Done {
     Ok(())
 }
 
-/// How many bills the vault still takes: what was taken out of it.
-fn room() -> Result<i64, String> {
-    unbox(method!("Game.Stream", "StreamSystem", "Room", 0)?.call(null_mut(), &mut [])?)
+/// How many bills the vault still takes: what was taken out of it, less what's on its way back.
+fn room(vault: usize) -> Result<i64, String> {
+    let out: i64 = unbox(method!("Game.Stream", "StreamSystem", "Room", 0)?.call(null_mut(), &mut [])?)?;
+    Ok(out - BACK.with_borrow(|back| back.iter().filter(|b| b.vault == vault).map(|b| b.bills).sum::<i64>()))
 }
 
 /// Only the host's game holds the pile: a guest's is a picture of it.
@@ -351,7 +351,7 @@ fn pour(scene: &Scene, now: f64) -> Result<(), String> {
         toss(scene, from, speed)?;
     }
     if landing > 0 {
-        put(scene, middle, RAIN_AROUND, landing.min(room()?))?;
+        put(scene, middle, RAIN_AROUND, landing.min(room(scene.pile()? as usize)?))?;
     }
     Ok(())
 }
