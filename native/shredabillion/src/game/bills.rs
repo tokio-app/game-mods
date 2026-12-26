@@ -95,6 +95,13 @@ thread_local! {
     static RAIN: RefCell<Rain> = RefCell::default();
 }
 
+/// The bills still to move stay where they are, and the rest of a rain doesn't come: the pile counts them as they land.
+pub fn stop() {
+    TO_SHREDDER.take();
+    BACK.take();
+    RAIN.take();
+}
+
 /// From the pile to the shredder, which pays the player for them.
 pub fn to_shredder(scene: &Scene, bills: i32) -> Done {
     host(scene)?;

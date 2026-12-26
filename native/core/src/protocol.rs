@@ -71,10 +71,14 @@ pub fn busy(detail: impl Into<String>) -> Reply {
     Reply::fail(BUSY, detail)
 }
 
+/// The id of the action every mod knows: nothing more of what was sent comes, like the rest of a rain.
+const STOP: &str = "stop";
+
 /// What one message from Tokio asks for.
 #[derive(Debug, PartialEq)]
 pub enum Parsed {
     Request(Request),
+    Stop(i64),
     /// A reply to send right away: the action or the amount is wrong.
     Refuse(i64, Reply),
     /// No usable id, so no reply.
@@ -99,6 +103,9 @@ pub fn parse(text: &str, actions: &[(&str, bool)]) -> Parsed {
         Some(Json::Str(a)) => a.as_str(),
         _ => return Parsed::Refuse(id, Reply::fail(UNKNOWN_ACTION, "No action given.")),
     };
+    if action == STOP {
+        return Parsed::Stop(id);
+    }
     let Some(&(_, takes_amount)) = actions.iter().find(|(a, _)| *a == action) else {
         return Parsed::Refuse(id, Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{action}\".")));
     };
@@ -429,6 +436,12 @@ mod tests {
         ] {
             assert_eq!(parse(json, ACTIONS), Parsed::Ignore, "{json}");
         }
+    }
+
+    #[test]
+    fn reads_a_stop_which_no_catalog_lists() {
+        assert_eq!(parse(r#"{"id":7,"action":"stop"}"#, &[("stop", true)]), Parsed::Stop(7));
+        assert_eq!(parse(r#"{"action":"stop"}"#, &[]), Parsed::Ignore);
     }
 
     #[test]

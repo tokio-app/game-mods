@@ -160,6 +160,7 @@ pub fn run(address: &str, port: u16, game: &str, user_agent: &str, handle: impl 
                 CONNECTED.store(true, Ordering::Relaxed);
                 let closed = unsafe { serve(w, socket, &handle) };
                 CONNECTED.store(false, Ordering::Relaxed);
+                crate::jobs::stop();
                 if closed == Some(REPLACED) {
                     // Retrying would take the socket back from the other copy, and the two would take turns
                     log!("Not reconnecting until the game restarts.");

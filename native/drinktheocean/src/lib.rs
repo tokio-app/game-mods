@@ -17,6 +17,7 @@ tokio_mod_core::main! {
     start: game::start,
     run: game::run,
     tick: |_| (),
+    stop: || (),
 }
 
 #[cfg(test)]

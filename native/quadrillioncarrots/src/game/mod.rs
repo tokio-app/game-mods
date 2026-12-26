@@ -132,6 +132,14 @@ fn unknown(id: &str) -> Reply {
     Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))
 }
 
+/// Drops what's still to come: carrots on their way, and the next of several robots, creatures or air strikes.
+pub fn stop() {
+    carrots::stop();
+    creatures::stop();
+    robots::stop();
+    tools::stop();
+}
+
 /// What's spread over frames, after the frame's requests ran.
 pub fn tick(_: Obj) {
     static LOADED: Once = Once::new();

@@ -81,6 +81,9 @@ pub struct Game {
     pub run: fn(&Request, Obj) -> Reply,
     /// The work spread over frames, after the frame's requests ran.
     pub tick: fn(Obj),
+    /// Drops what's still to come of what ran, like the rest of a rain. What's there already stays, and so do effects
+    /// with a time of their own. On the main thread, once Tokio is paused or gone.
+    pub stop: fn(),
 }
 
 static GAME: OnceLock<&'static Game> = OnceLock::new();
@@ -207,13 +210,13 @@ macro_rules! main {
             $($field: $value),*
         };
 
-        /// # Safety
-        /// Called by Windows' loader only.
-        #[no_mangle]
-        pub unsafe extern "system" fn DllMain(module: *mut ::std::ffi::c_void, reason: u32, _: *mut ::std::ffi::c_void) -> i32 {
+        unsafe extern "system" fn dll_main(module: *mut ::std::ffi::c_void, reason: u32, _: *mut ::std::ffi::c_void) -> i32 {
             ::std::hint::black_box(MARKER);
             $crate::dll_main(&GAME, module, reason)
         }
+        // DllMain for the C runtime, and not among the DLL's exports, as a function Rust names would be: it came first
+        // there, so the ones of version.dll all had the number after their own in Windows' file
+        ::std::arch::global_asm!(".globl DllMain", "DllMain:", "jmp {}", sym dll_main);
 
         $crate::version_dll_exports!();
     };

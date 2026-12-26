@@ -40,6 +40,18 @@ JSON text frames, one object each. Either side ignores fields it doesn't know. A
 - `name` (the action's name) and `text` (the same with its amount) come in Tokio's language for every action it lists. They're for the game to show too, up to 60 characters each: what just happened, and what still runs.
 - A message without a valid `id` gets no reply; the mod logs it.
 
+### Tokio → mod: stop
+
+```json
+{ "id": 8, "action": "stop" }
+```
+
+- It ends what the mod still has to do of the actions it took, like the rest of a ball rain. What's there already stays, and an effect with a time of its own runs to its end.
+- Every mod knows it, whatever its game is doing, and answers `ok` at once. No game has an action of its own with this id.
+- The actions that came before it still run, and the ones after it aren't touched.
+- Tokio sends it on a pause and on a profile switch, and when the streamer turns off or removes one of the game's actions. It doesn't wait for the answer.
+- A mod does the same by itself when its socket closes: Tokio was closed, or the game was turned off in it.
+
 ### Mod → Tokio: how it went
 
 One reply per request, in any order:
@@ -68,6 +80,6 @@ Tokio sends a step answered `busy` again every second, with a new `id`, until th
 ## Timing
 
 - The mod runs each action on the game's main thread, on the next frame, and replies once it ran.
-- An action that spreads over frames (a ball rain) replies once it's queued. What's still queued when the game's round ends is dropped.
+- An action that spreads over frames (a ball rain) replies once it's queued. What's still queued when the game's round ends, or at a `stop`, is dropped.
 - Tokio fails a request with no reply after 10 s (the game may be loading), and every pending request when the socket closes (`dropped`). So the mod never runs an action that waited over 9 s for the main thread: it replies `failed` instead.
 - The mod closes the socket with 1009 if a message is over 64 KiB.

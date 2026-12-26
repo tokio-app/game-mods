@@ -149,6 +149,16 @@ pub fn rain(session: Obj, amount: i32) -> Done {
     })
 }
 
+/// The rest of a rain stays where it is.
+pub fn stop() {
+    RAIN.with_borrow_mut(|rain| {
+        if rain.left > 0 {
+            log!("Stopped the ball rain, {} balls short.", rain.left);
+            rain.stop();
+        }
+    });
+}
+
 pub fn tick() -> Result<(), String> {
     if RAIN.with_borrow(|rain| rain.left == 0) {
         return Ok(());

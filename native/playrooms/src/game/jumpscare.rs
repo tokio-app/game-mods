@@ -99,7 +99,7 @@ pub fn kill() -> Done {
     Ok(())
 }
 
-fn dying(enemies: Obj) -> Result<bool, String> {
+pub fn dying(enemies: Obj) -> Result<bool, String> {
     unbox_bool(method!("TwoPixels.Enemy", "EnemyService", "get_IsDeathFlowActive", 0)?.call(enemies, &mut [])?)
 }
 

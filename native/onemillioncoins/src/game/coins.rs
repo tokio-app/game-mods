@@ -157,6 +157,13 @@ pub fn tick() -> Result<(), String> {
     Ok(())
 }
 
+/// The coins still to move stay where they are: the books count them as they arrive.
+pub fn stop() {
+    TO_BANK.take();
+    TO_BAG.take();
+    BACK.take();
+}
+
 /// Moves a delivery's next batch. One that has nothing left to move or nowhere to put it is over.
 fn step(
     coming: &'static LocalKey<RefCell<Delivery>>,

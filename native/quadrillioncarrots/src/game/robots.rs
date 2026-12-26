@@ -92,6 +92,11 @@ pub fn running(now: f64) -> Option<(&'static str, f64)> {
     last.map(|leaves| ("robot_lend", (leaves - now).max(0.0)))
 }
 
+/// No more robots come.
+pub fn stop() {
+    COMING.take();
+}
+
 /// On every frame: makes the next robot, and sends away the ones whose time is up.
 pub fn tick() -> Result<(), String> {
     let coming = !COMING.with_borrow(Coming::idle);

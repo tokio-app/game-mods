@@ -18,6 +18,7 @@ tokio_mod_core::main! {
     start: start,
     run: game::run,
     tick: game::tick,
+    stop: game::stop,
 }
 
 fn start() -> Result<(), String> {
