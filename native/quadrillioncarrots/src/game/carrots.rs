@@ -16,8 +16,9 @@ use super::{field, its, player, taking, Scene};
 use std::cell::RefCell;
 use std::f32::consts::TAU;
 use std::ptr::null_mut;
+use tokio_mod_core::notice::{self, Left, COUNTER};
 use tokio_mod_core::protocol::{busy, not_now, Done};
-use tokio_mod_core::runtime::{arg, field as class_field, list_items, Class, Field, Obj};
+use tokio_mod_core::runtime::{arg, array_items, field as class_field, list_items, Class, Field, Obj};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 /// What a tool may do at once. The hands pull one carrot at a time: these are lifted for our own pull,
@@ -128,8 +129,29 @@ struct Moving {
     heavy: i32,
     // Out of the player's feet
     bursting: i32,
+    // Of those that fell and burst out, how many nobody picked up yet, and how many new carrots there were by then
+    lying: i32,
+    new: i32,
     // Game time of the next batch
     next: f64,
+}
+
+impl Moving {
+    fn idle(&self) -> bool {
+        [self.selling, self.raining, self.bursting, self.lying].iter().all(|left| *left <= 0)
+    }
+
+    /// There are so many new carrots now. What's gone was picked up or sold, by whoever.
+    fn picked_up(&mut self, new: i32) {
+        self.lying = (self.lying - (self.new - new).max(0)).max(0);
+        self.new = new;
+    }
+
+    /// There are so many right after some came.
+    fn came(&mut self, new: i32) {
+        self.lying += (new - self.new).max(0);
+        self.new = new;
+    }
 }
 
 thread_local! {
@@ -156,7 +178,17 @@ pub fn to_sell(scene: &Scene, amount: i32) -> Done {
         moving.selling = moving.selling.saturating_add(amount);
         moving.poor = 0;
     });
+    notice::taken("carrots", amount.into());
     Ok(())
+}
+
+/// How many are still to be sold, and how many of viewers' the player still has to pick up, on one counter (the user's
+/// call).
+pub fn running() -> [(&'static str, Left); 2] {
+    MOVING.with_borrow(|moving| {
+        let pending = [moving.raining, moving.bursting, moving.lying].map(i64::from).iter().sum();
+        [("carrots", Left::Count(moving.selling.into())), (COUNTER, Left::Count(pending))]
+    })
 }
 
 /// The field new carrots count for, whose own the player can sell.
@@ -201,12 +233,12 @@ const TRIES: u32 = 8;
 
 /// The carrots still to move stay where they are, and the rest of a rain or a burst doesn't come.
 pub fn stop() {
-    MOVING.take();
+    MOVING.with_borrow_mut(|moving| (moving.selling, moving.raining, moving.bursting) = (0, 0, 0));
 }
 
-/// The next batches, on every frame while there are any. One that fails ends them all.
+/// The next batches, on every frame while there are any, and what the player picked up. One that fails ends them all.
 pub fn tick() -> Result<(), String> {
-    if MOVING.with_borrow(|moving| moving.selling <= 0 && moving.raining <= 0 && moving.bursting <= 0) {
+    if MOVING.with_borrow(Moving::idle) {
         return Ok(());
     }
     move_some().inspect_err(|_| {
@@ -223,14 +255,26 @@ fn move_some() -> Result<(), String> {
     if scene.blocked()? || now < moving(&scene, |moving| moving.next) {
         return Ok(());
     }
+    let new = new_ones(&scene)?;
     let (wanted, falling, bursting) = moving(&scene, |moving| {
         moving.next = now + BEAT;
+        moving.picked_up(new);
         let falling = moving.raining.min(moving.heavy);
         moving.raining -= falling;
         let bursting = moving.bursting.min(BATCH);
         moving.bursting -= bursting;
         (moving.selling.min(BATCH), falling, bursting)
     });
+    if falling > 0 {
+        rain_some(&scene, falling)?;
+    }
+    if bursting > 0 {
+        scatter(&scene, bursting)?;
+    }
+    if falling > 0 || bursting > 0 {
+        let new = new_ones(&scene)?;
+        moving(&scene, |moving| moving.came(new));
+    }
     if wanted > 0 {
         let sold = sell_some(&scene, wanted)?;
         let short = moving(&scene, |moving| {
@@ -246,14 +290,69 @@ fn move_some() -> Result<(), String> {
             sell_new(&scene, short)?;
         }
     }
-    if falling > 0 {
-        rain_some(&scene, falling)?;
-    }
-    if bursting > 0 {
-        let ids = new_ids(&scene)?;
-        throw_around(&scene, bursting, |share| Ok((share, ids)))?;
-    }
     Ok(())
+}
+
+/// Whether a carrot is new, by the number the game has for each one that grew in a field. The ones out of a bag are too.
+fn is_new(number: i32) -> bool {
+    number < 0
+}
+
+/// How many new carrots there are, lying around or in the air.
+fn new_ones(scene: &Scene) -> Result<i32, String> {
+    let all = carrots(scene)?;
+    let mut count = 0;
+    for some in list_items(its!(all, "_items")?.get(all))? {
+        for patch in list_items(its!(some, "_chunkList")?.get(some))? {
+            if its!(patch, "<LooseCount>k__BackingField")?.get::<i32>(patch) > 0 {
+                let numbers: *const Numbers = its!(patch, "PersistentId")?.get(patch);
+                count += unsafe { numbers.as_ref() }.map_or(0, Numbers::new_ones);
+            }
+        }
+        for flying in list_items(its!(some, "_interactableCarrots")?.get(some))? {
+            count += i32::from(is_new(its!(flying, "PersistentId")?.get(flying)));
+        }
+        // What's still to come out of a burst, and what an explosion is about to throw
+        for burst in list_items(its!(some, "_physicalCarrotBursts")?.get(some))? {
+            count += its!(burst, "Amount")?.get::<i32>(burst) - its!(burst, "Spawned")?.get::<i32>(burst);
+        }
+        let blown: Obj = its!(some, "_pendingExplosionCarrots")?.get(some);
+        let (from, to): (i32, i32) =
+            (its!(some, "_nextPendingExplosionCarrot")?.get(some), its!(blown, "_size")?.get(blown));
+        let items: Obj = its!(blown, "_items")?.get(blown);
+        for at in from..to {
+            let carrot = unsafe { array_items::<Blown>(items).add(at as usize).read() };
+            count += i32::from(is_new(carrot.number));
+        }
+    }
+    Ok(count)
+}
+
+/// What Unity's NativeList points at, for the numbers of a patch's carrots.
+#[repr(C)]
+struct Numbers {
+    first: *const i32,
+    count: i32,
+}
+
+impl Numbers {
+    fn new_ones(&self) -> i32 {
+        if self.count <= 0 {
+            return 0;
+        }
+        let numbers = unsafe { std::slice::from_raw_parts(self.first, self.count as usize) };
+        numbers.iter().map(|number| i32::from(is_new(*number))).sum()
+    }
+}
+
+/// A carrot that an explosion is about to throw (a PendingExplosionCarrot).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Blown {
+    place: [f32; 16],
+    field: i32,
+    number: i32,
+    force: usize,
 }
 
 /// Takes up to so many carrots into the bag, from one place after another: how many. `each` has what came
@@ -330,6 +429,12 @@ fn sell_new(scene: &Scene, count: i32) -> Result<(), String> {
         count_for(by_field, field::id(here)?, count);
     }
     sell(point, feet.add(UP), count, by_field)
+}
+
+/// Throws so many new carrots out around the player.
+pub fn scatter(scene: &Scene, count: i32) -> Result<(), String> {
+    let ids = new_ids(scene)?;
+    throw_around(scene, count, |share| Ok((share, ids)))
 }
 
 /// The field each of a few new carrots counts for: an int[] with as many places as there are fields, which is
@@ -471,7 +576,26 @@ fn throw_around(
 
 #[cfg(test)]
 mod tests {
-    use super::{heavy, tally};
+    use super::{heavy, tally, Moving};
+
+    #[test]
+    fn whats_pending_falls_with_what_was_picked_up() {
+        // 30 were lying around already, from another day
+        let mut moving = Moving::default();
+        moving.picked_up(30);
+        assert!(moving.idle());
+        moving.came(130);
+        assert_eq!(moving.lying, 100);
+        moving.picked_up(90);
+        assert_eq!(moving.lying, 60);
+        // The bag burst: more are out there, and none of them viewers'
+        moving.picked_up(140);
+        moving.came(150);
+        assert_eq!(moving.lying, 70);
+        moving.picked_up(5);
+        assert_eq!(moving.lying, 0);
+        assert!(moving.idle());
+    }
 
     #[test]
     fn a_rain_lasts_20_seconds_unless_its_a_drizzle_or_too_much() {

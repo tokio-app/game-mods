@@ -18,7 +18,7 @@ None of them has a cap.
 
 It lasts until the save is loaded again, and nothing of it is saved: the player has what they bought then. What's given for some seconds ends by itself, and sent again it lasts longer.
 
-- **The tools:** `_on` and `_off` until the save is loaded again, `_lend` and `_take` for some seconds. The tool bar shows what the player has. A beacon that's taken away leaves the field, and its robots go back to work.
+- **The tools:** `_on` and `_off` until the save is loaded again, `_lend` and `_take` for some seconds. The tool bar shows what the player has. A vacuum that viewers hand over pulls planted carrots too, twice as hard as the player's hands: the game's own only takes loose ones, whatever its upgrades. A beacon that's taken away leaves the field, and its robots go back to work.
 - **The bag's room:** `bag_up` and `bag_down` until the save is loaded again, `big_bag` and `tiny_bag` for some seconds. One carrot fits at least, and what's over its size stays in it.
 - **Robots:** new ones, made by the game's own function, next to the player: a plucker, which pulls carrots, a collector, which packs loose ones into boxes, and a carrier, which sells them, in turn. They aren't the broken ones the player can repair, and don't count in the player's statistics.
 - **A lent robot** is always a collector, and brings its own work: two new carrots for each of its seconds, up to 1,000, burst out around the player. It sells what it carries as it leaves. With nothing to collect, the game has a collector stand there for 15 seconds and then park.
@@ -26,7 +26,8 @@ It lasts until the save is loaded again, and nothing of it is saved: the player 
 ## What shows on the screen
 
 - **What just happened** is a message in the game's own list: who, with what and what it did ("Ana (Rose): Blackout 10 s"). Up to six at once, the newest on top, for five seconds each.
-- **What still runs** has a line in the game's own list of bonuses, on the right: its name, the seconds it has left and a clock that empties ("Blackout 7 s"). There's one for each timed effect, each tool lent or taken for a while, and the lent robots, until the last one leaves.
+- **The carrots still to pick up** are one number at the top, bigger, that looks like the game's own for the coins: "7,131 Carrots". It has the ones of every rain and burst: still to fall, lying around and waiting in Tokio. It goes down when the player or a robot picks one up, and when one is sold. A lent robot's own carrots aren't in it, nor the ones out of the bag. It moves down while the game shows its tutorial or a boss's health there, and hides behind a menu. It starts from nothing when a save is loaded, though the carrots are still on the ground.
+- **What still runs** has a line in the game's own list of bonuses, on the right: its name, the seconds it has left and a clock that empties ("Blackout 7 s"). There's one for each timed effect, each tool lent or taken for a while, and the lent robots, until the last one leaves. `carrots` has one with how many are still to be sold ("Carrots to the sell point 1,234 / 1,500").
 - The names are Tokio's, in the streamer's language. The game's font has no emoji and no Arabic, Thai or Hindi letters: the message leaves those out of a viewer's name, and starts with the gift when nothing's left of it.
 
 ## When it answers what
@@ -89,5 +90,13 @@ Checked on 2026-12-24 and 2026-12-25 on Quadrillion Carrots 3.5, in a save at th
 - Exploding carrots and mandrakes, one of them caught, left nothing in the save after the game's next autosave.
 
 Checked on 2026-12-26 with the real Tokio and this DLL, no longer a test copy: 14 actions, `carrots` that stopped on a pause and when the action was turned off, by the player's coins, and a `carrot_rain` that stopped when Tokio closed. The new carrots a gift is made up with are sold in one go, so a `stop` comes too late for them.
+
+Checked on 2026-12-27, with Tokio's stand-in and the player:
+
+- The counter was right to the carrot against what the game holds: through a rain, a burst, 645 carrots into the vacuum, 500 sold, a lent robot, three air strikes and a pause. The mod takes 0.3 ms of a frame with 34,000 carrots on the ground.
+- It hid behind the upgrades and the pause menu, and moved under a boss's bar and the tutorial, both shown for the test.
+- Five tools lent at once stayed on the tool bar after a menu. The game takes them off it each time one closes.
+- The pitchfork, the rake, the grenade launcher and the boomerang pulled planted carrots, and so did the lent vacuum, a patch in a second and a half. The game's own number for it was back after each frame.
+- Three lends of 20 seconds were one line of 60.
 
 Not checked: a controller, the later zones, robots the player repaired, and a plucker that came first.

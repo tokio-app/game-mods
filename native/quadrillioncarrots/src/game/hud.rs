@@ -1,14 +1,16 @@
 //! What viewers do, on the screen. What just happened goes in the game's own messages. What still runs has a
-//! line with the seconds it has left and a clock that empties, a copy of the game's own for a bonus that ends
-//! and in the same list. Both name the actions as Tokio does, in the streamer's language.
+//! line with the seconds it has left, or how much of it is still to come, and a clock that empties: a copy of the
+//! game's own for a bonus that ends, and in the same list. Both name the actions as Tokio does, in the streamer's
+//! language. The carrots still to pick up are on the core's counter, at the top.
 
-use super::{its, robots, taking, timed, tools, Scene};
+use super::{carrots, its, robots, taking, timed, tools, Scene};
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ptr::null_mut;
+use tokio_mod_core::hud::{self, Color, Look};
+use tokio_mod_core::notice::{self, Left, Line, COUNTER};
 use tokio_mod_core::protocol::Request;
 use tokio_mod_core::runtime::{
-    arg, array_get, array_len, class, field, list_items, method, string, unbox, unbox_bool, Obj, Pin,
+    arg, array_get, array_items, array_len, class, field, list_items, method, string, unbox, Obj, Pin,
 };
 use tokio_mod_core::unity;
 
@@ -21,11 +23,28 @@ const SILENT: i32 = 1;
 const MESSAGES: usize = 6;
 const STAYS: f32 = 5.0;
 
+// The counter, as the game's own for the player's coins
+const LOOK: Look = Look {
+    font: coins_font,
+    letters: 25.0,
+    ink: Color::rgb(0x395D3F),
+    numbers: 0x395D3F,
+    paper: Color::rgb(0xF2F3DE),
+    edge: Color::rgb(0xB0C18C),
+    line: 3.0,
+    corner: 35.0,
+    // Its messages and lines are the game's
+    ring: Color::rgb(0),
+    track: Color::rgb(0),
+    top: 106.0,
+    up: 0.0,
+};
+// Under the game's own at the top (`covered`)
+const LOWER: Look = Look { top: LOOK.top + 82.0, ..LOOK };
+const BOLD: usize = 7;
+
 /// What happened, who set it off and with what ("Ana (Rose): Blackout 10 s"), in the game's own messages.
 pub fn notice(request: &Request) -> Result<(), String> {
-    if let Some(name) = &request.name {
-        NAMES.with_borrow_mut(|names| names.insert(request.action.clone(), name.clone()));
-    }
     let ui: Obj = field!("QuadrillionCarrots", "Game", "<UI>k__BackingField")?.get_static();
     if ui.is_null() {
         return Ok(());
@@ -37,10 +56,8 @@ pub fn notice(request: &Request) -> Result<(), String> {
     }
     let panel = there(array_get(panels, GAMEPLAY as usize))?;
     make_room(panel)?;
-    let font = font(panel)?;
-    let (who, cause) = (drawable(font, &request.who)?, drawable(font, &request.cause)?);
-    // A SmartString: three words, the text among them
-    let line = string(&notice_line(&Request { who, cause, ..request.clone() }));
+    // A SmartString: three words, the text among them. The messages take rich text tags
+    let line = string(&notice::plain(&hud::what(font(panel)?, request)?));
     let text = method!("TryMyGames.Common", "SmartString", "FromString", 1)?.call(null_mut(), &mut [line])?;
     let mut text: [usize; 3] = unbox(text)?;
     taking!(ui, "SmartString", "UIMessageType", "MessageAudioType")?
@@ -76,81 +93,66 @@ fn make_room(panel: Obj) -> Result<(), String> {
 /// The font the messages are in.
 fn font(panel: Obj) -> Result<Obj, String> {
     let message = there(field!("QuadrillionCarrots.UI", "MessagePanel", "_textPrefab")?.get(panel))?;
-    let label = there(field!("QuadrillionCarrots.UI", "MessageElement", "Text")?.get(message))?;
-    there(method!("TMPro", "TMP_Text", "get_font", 0)?.call(label, &mut [])?)
+    there(hud::font_of(field!("QuadrillionCarrots.UI", "MessageElement", "Text")?.get(message))?)
 }
 
-/// What the game's font has of a text: the rest, emoji above all, would show as empty squares. None when
-/// nothing's left.
-fn drawable(font: Obj, text: &Option<String>) -> Result<Option<String>, String> {
-    let has = method!("TMPro", "TMP_FontAsset", "HasCharacter", 3)?;
-    let mut drawn = String::new();
-    for c in text.iter().flat_map(|text| text.chars()) {
-        // It takes a C# char, which holds no emoji
-        let Ok(mut unit) = u16::try_from(u32::from(c)) else { continue };
-        if c == ' ' || unbox_bool(has.call(font, &mut [arg(&mut unit), arg(&mut true), arg(&mut true)])?)? {
-            drawn.push(c);
+/// The game's screen while playing, null at the main menu.
+fn screen() -> Result<Obj, String> {
+    unity::find_any(class!("QuadrillionCarrots.UI", "HUDScreen")?)
+}
+
+/// Whether the game shows something at the top itself: its tutorial, or how much health a boss has left.
+fn covered() -> Result<bool, String> {
+    let screen = screen()?;
+    if !unity::alive(screen) {
+        return Ok(false);
+    }
+    let tutorial = there(field!("QuadrillionCarrots.UI", "HUDScreen", "_tutorialPanel")?.get(screen))?;
+    let boss = field!("QuadrillionCarrots.UI", "HUDScreen", "_bossHealthBar")?.get(screen);
+    for piece in [unity::game_object(tutorial)?, there(boss)?] {
+        if unity::is_active(piece)? {
+            return Ok(true);
         }
     }
-    let drawn = drawn.split_whitespace().collect::<Vec<_>>().join(" ");
-    Ok((!drawn.is_empty()).then_some(drawn))
+    Ok(false)
 }
 
-fn notice_line(request: &Request) -> String {
-    let what = request.text.clone().unwrap_or_else(|| in_words(&request.action));
-    let line = match (&request.who, &request.cause) {
-        (Some(who), Some(cause)) => format!("{who} ({cause}): {what}"),
-        (Some(from), None) | (None, Some(from)) => format!("{from}: {what}"),
-        (None, None) => what,
+/// The font of the player's coins at the top: the bold one of the text's own, where there is one.
+fn coins_font() -> Result<Obj, String> {
+    let screen = screen()?;
+    if !unity::alive(screen) {
+        return Ok(null_mut());
+    }
+    let coins = there(field!("QuadrillionCarrots.UI", "HUDScreen", "_coinCounter")?.get(screen))?;
+    let font = there(hud::font_of(field!("QuadrillionCarrots.UI", "ResourceCounterElement", "_amount")?.get(coins))?)?;
+    // By weight in hundreds, each upright and in italics
+    let weights = method!("TMPro", "TMP_FontAsset", "get_fontWeightTable", 0)?.call(font, &mut [])?;
+    let bold = if array_len(weights) > BOLD {
+        unsafe { array_items::<[Obj; 2]>(weights).add(BOLD).read()[0] }
+    } else {
+        null_mut()
     };
-    // The messages take rich text tags, which a viewer's name mustn't be able to write
-    line.replace(['<', '>'], "")
+    Ok(if unity::alive(bold) { bold } else { font })
 }
 
-/// An action Tokio sent without its name.
-fn in_words(action: &str) -> String {
-    action.replace('_', " ")
-}
-
-/// A running action's line.
-struct Line {
+/// A line of ours in the game's list.
+struct Row {
     action: &'static str,
     // The game's BonusElement
     element: Pin,
-    clock: Clock,
-}
-
-/// What a line shows.
-#[derive(Default)]
-struct Clock {
-    // The most seconds it had left: it's full there
-    whole: f64,
-    // The seconds it says
-    says: i64,
-}
-
-impl Clock {
-    /// How full it is, and the seconds to say when they changed.
-    fn turn(&mut self, left: f64) -> (f32, Option<i64>) {
-        self.whole = self.whole.max(left);
-        let says = left.ceil() as i64;
-        let new = (says != self.says).then_some(says);
-        self.says = says;
-        ((left / self.whole) as f32, new)
-    }
+    // The amount it says
+    amount: Option<String>,
 }
 
 #[derive(Default)]
 struct Hud {
     // The game's list of its own bonuses
     panel: Option<Pin>,
-    lines: Vec<Line>,
+    rows: Vec<Row>,
 }
 
 thread_local! {
     static HUD: RefCell<Hud> = RefCell::default();
-    // What Tokio calls each action, as it last sent it
-    static NAMES: RefCell<HashMap<String, String>> = RefCell::default();
 }
 
 /// On every frame: a line for all that runs, and none for what ended.
@@ -158,41 +160,49 @@ pub fn tick() -> Result<(), String> {
     let now = f64::from(unity::time()?);
     let mut running = Vec::new();
     if let Some(scene) = Scene::find()? {
-        running.extend(timed::running(now));
-        running.extend(tools::running(&scene, now));
-        running.extend(robots::running(now));
+        let timed = timed::running(now).into_iter().chain(tools::running(&scene, now)).chain(robots::running(now));
+        running.extend(timed.map(|(action, left)| (action, Left::Seconds(left))));
+        running.extend(carrots::running());
     }
-    HUD.with_borrow_mut(|hud| if running.is_empty() && hud.lines.is_empty() { Ok(()) } else { hud.show(&running) })
+    let (counter, lines): (Vec<Line>, Vec<Line>) =
+        notice::lines(&running).into_iter().partition(|line| line.action == COUNTER);
+    let look = if !counter.is_empty() && covered()? { &LOWER } else { &LOOK };
+    hud::draw(look, counter, || {
+        let Some(scene) = Scene::find()? else { return Ok(None) };
+        // The game hides its own while the player can't act
+        Ok((!scene.blocked()?).then_some(scene.player))
+    })?;
+    HUD.with_borrow_mut(|hud| if lines.is_empty() && hud.rows.is_empty() { Ok(()) } else { hud.show(&lines) })
 }
 
 impl Hud {
-    fn show(&mut self, running: &[(&'static str, f64)]) -> Result<(), String> {
+    fn show(&mut self, lines: &[Line]) -> Result<(), String> {
         let Some(panel) = self.panel()? else { return Ok(()) };
-        for i in (0..self.lines.len()).rev() {
-            let (action, element) = (self.lines[i].action, self.lines[i].element.get());
+        for i in (0..self.rows.len()).rev() {
+            let (action, element) = (self.rows[i].action, self.rows[i].element.get());
             let there = unity::alive(element);
-            if !there || running.iter().all(|(id, _)| *id != action) {
-                self.lines.remove(i).element.free();
+            if !there || lines.iter().all(|line| line.action != action) {
+                self.rows.remove(i).element.free();
                 if there {
                     let object = unity::game_object(element)?;
                     method!("UnityEngine", "Object", "Destroy", 1)?.call(null_mut(), &mut [object])?;
                 }
             }
         }
-        for (action, left) in running {
-            let at = match self.lines.iter().position(|line| line.action == *action) {
+        for line in lines {
+            let at = match self.rows.iter().position(|row| row.action == line.action) {
                 Some(at) => at,
                 None => {
-                    self.lines.push(Line { action, element: Pin::new(copy(panel)?), clock: Clock::default() });
-                    self.lines.len() - 1
+                    self.rows.push(Row { action: line.action, element: Pin::new(copy(panel)?), amount: None });
+                    self.rows.len() - 1
                 }
             };
-            self.lines[at].show(*left)?;
+            self.rows[at].show(line)?;
         }
         // The game hides its list while it has no bonus of its own
         let theirs = field!("QuadrillionCarrots.UI", "BonusPanel", "_isVisible")?.get::<u8>(panel) != 0;
         let group: Obj = field!("QuadrillionCarrots.UI", "BonusPanel", "_canvasGroup")?.get(panel);
-        let mut alpha = if theirs || !self.lines.is_empty() { 1.0f32 } else { 0.0 };
+        let mut alpha = if theirs || !self.rows.is_empty() { 1.0f32 } else { 0.0 };
         method!("UnityEngine", "CanvasGroup", "set_alpha", 1)?.call(group, &mut [arg(&mut alpha)])?;
         Ok(())
     }
@@ -222,48 +232,17 @@ fn copy(panel: Obj) -> Result<Obj, String> {
     Ok(copy)
 }
 
-impl Line {
-    fn show(&mut self, left: f64) -> Result<(), String> {
+impl Row {
+    fn show(&mut self, line: &Line) -> Result<(), String> {
         let element = self.element.get();
-        let (mut full, seconds) = self.clock.turn(left);
         let clock: Obj = field!("QuadrillionCarrots.UI", "BonusElement", "_timeFill")?.get(element);
-        method!("UnityEngine.UI", "Image", "set_fillAmount", 1)?.call(clock, &mut [arg(&mut full)])?;
-        if let Some(seconds) = seconds {
-            let name = NAMES.with_borrow(|names| names.get(self.action).cloned());
-            let text = format!("{} {seconds} s", name.unwrap_or_else(|| in_words(self.action)));
+        method!("UnityEngine.UI", "Image", "set_fillAmount", 1)?.call(clock, &mut [arg(&mut { line.full })])?;
+        if self.amount.as_ref() != Some(&line.amount) {
+            self.amount = Some(line.amount.clone());
             let label: Obj = field!("QuadrillionCarrots.UI", "BonusElement", "_label")?.get(element);
-            method!("TMPro", "TMP_Text", "set_text", 1)?.call(label, &mut [string(&text)])?;
+            let text = string(&format!("{} {}", line.name, line.amount));
+            method!("TMPro", "TMP_Text", "set_text", 1)?.call(label, &mut [text])?;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_notice_says_what_happened_who_did_it_and_why_without_tags() {
-        let line = |who: Option<&str>, cause: Option<&str>, text: Option<&str>| {
-            let some = |s: Option<&str>| s.map(String::from);
-            let action = "carrot_rain".into();
-            notice_line(&Request { action, who: some(who), cause: some(cause), text: some(text), ..Request::default() })
-        };
-        assert_eq!(line(Some("Ana"), Some("Rose"), Some("Carrot rain ×50")), "Ana (Rose): Carrot rain ×50");
-        assert_eq!(line(Some("<size=900>Ana"), None, Some("Carrot rain")), "size=900Ana: Carrot rain");
-        assert_eq!(line(None, Some("Music change"), Some("Carrot rain")), "Music change: Carrot rain");
-        assert_eq!(line(None, None, None), "carrot rain");
-    }
-
-    #[test]
-    fn a_clock_empties_and_fills_up_again_with_more_seconds() {
-        let mut clock = Clock::default();
-        assert_eq!(clock.turn(10.0), (1.0, Some(10)));
-        assert_eq!(clock.turn(9.5), (0.95, None));
-        assert_eq!(clock.turn(4.0), (0.4, Some(4)));
-        // Three more seconds, then more than it ever had
-        assert_eq!(clock.turn(7.0), (0.7, Some(7)));
-        assert_eq!(clock.turn(20.0), (1.0, Some(20)));
-        assert_eq!(clock.turn(0.0), (0.0, Some(0)));
     }
 }

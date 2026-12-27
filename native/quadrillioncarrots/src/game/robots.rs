@@ -53,8 +53,8 @@ pub fn lend(scene: &Scene, seconds: i32) -> Done {
     if !make(scene, COLLECTOR, Some(leaves))? {
         return Err(no_room());
     }
-    // It comes without them while the player has no open field
-    carrots::burst(scene, seconds.saturating_mul(WORK).min(MOST_WORK)).or(Ok(()))
+    // It comes without them while the player has no open field. No viewer sent them, so they aren't counted
+    carrots::scatter(scene, seconds.saturating_mul(WORK).min(MOST_WORK)).or(Ok(()))
 }
 
 /// A robot near the player. False when there's no room for it.
