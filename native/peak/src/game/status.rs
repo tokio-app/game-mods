@@ -2,7 +2,9 @@
 //! times, stacks and shows on screen by itself.
 
 use super::Me;
+use std::cell::RefCell;
 use std::ptr::null_mut;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{busy, not_now, Done};
 use tokio_mod_core::runtime::{arg, class, field, method, unbox_bool, Obj};
 
@@ -117,20 +119,57 @@ fn apply(me: &Me, affliction: Obj) -> Result<(), String> {
     Ok(())
 }
 
-/// One of the game's timed effects. The game keeps the longer of two, so one that's running gets the
-/// seconds added instead: every gift counts.
-pub fn afflict(me: &Me, kind: &str, seconds: f32) -> Done {
-    let total = field!("Peak.Afflictions", "Affliction", "totalTime")?;
-    let (mut id, made) = affliction(kind)?;
+thread_local! {
+    // The ones viewers started: the action, and its AfflictionType
+    static STARTED: RefCell<Vec<(&'static str, i32)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The scout's affliction of a kind (an AfflictionType), while it's on.
+fn on(me: &Me, mut kind: i32) -> Result<Option<Obj>, String> {
     let mut running: Obj = null_mut();
     let has = method!("", "CharacterAfflictions", "HasAfflictionType", 2)?
-        .call(me.afflictions()?, &mut [arg(&mut id), arg(&mut running)])?;
-    if unbox_bool(has)? && !running.is_null() {
-        total.set(running, total.get::<f32>(running) + seconds);
-        return Ok(());
+        .call(me.afflictions()?, &mut [arg(&mut kind), arg(&mut running)])?;
+    Ok((unbox_bool(has)? && !running.is_null()).then_some(running))
+}
+
+/// One of the game's timed effects. The game keeps the longer of two, so one that's running gets the
+/// seconds added instead: every gift counts.
+pub fn afflict(me: &Me, action: &'static str, kind: &str, seconds: f32) -> Done {
+    let total = field!("Peak.Afflictions", "Affliction", "totalTime")?;
+    let (id, made) = affliction(kind)?;
+    match on(me, id)? {
+        Some(running) => total.set(running, total.get::<f32>(running) + seconds),
+        None => {
+            total.set(made, seconds);
+            apply(me, made)?;
+        }
     }
-    total.set(made, seconds);
-    Ok(apply(me, made)?)
+    STARTED.with_borrow_mut(|started| {
+        started.retain(|(other, _)| *other != action);
+        started.push((action, id));
+    });
+    Ok(())
+}
+
+pub fn any_running() -> bool {
+    !STARTED.with_borrow(Vec::is_empty)
+}
+
+/// The game's timed effects that viewers started, and the seconds each has left.
+pub fn running(me: &Me) -> Result<Vec<(&'static str, Left)>, String> {
+    let (total, elapsed) = (
+        field!("Peak.Afflictions", "Affliction", "totalTime")?,
+        field!("Peak.Afflictions", "Affliction", "timeElapsed")?,
+    );
+    let mut running = Vec::new();
+    for (action, kind) in STARTED.take() {
+        if let Some(affliction) = on(me, kind)? {
+            let left = total.get::<f32>(affliction) - elapsed.get::<f32>(affliction);
+            running.push((action, Left::Seconds(left.max(0.0).into())));
+            STARTED.with_borrow_mut(|started| started.push((action, kind)));
+        }
+    }
+    Ok(running)
 }
 
 /// Pandora's Lunchbox: every status cleared, then random ones for about half the bar.

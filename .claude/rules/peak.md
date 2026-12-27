@@ -28,4 +28,4 @@ PEAK (Steam 3527290, `PEAK.exe`; Unity 6000.3 on Mono). Its code is in `PEAK_Dat
 - `tornado` needs a `targetParent` with children. Only the desert's spawner has one, so it gets the scout's hip.
 - `TumbleWeed` only rolls towards the world's -X, and only takes targets there.
 - `CharacterInput`'s movement actions are static: reversed keys outlive the climb unless they're put back, and the game may have set them again meanwhile (`Keys::restore`).
-- The message log takes TextMeshPro tags: a viewer's name goes through `notice_line`.
+- The game doesn't stop for its menu (`GUIManager.pauseMenu`), and dims its own bars with a layer that ours would be over: so ours hide. The top centre is the game's while the scout is out (whom they're watching, and a bar), so the messages start under it.

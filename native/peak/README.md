@@ -11,7 +11,7 @@ It gets into the game as Ball Picker's does, through Mono and `BeforeRenderHelpe
 - **The streamer's own scout** (`Character.localCharacter`): statuses, falls, items and the view. The game itself sends what others should see, so these work whoever hosts the lobby.
 - **Everyone in the lobby:** creatures, dynamite and the other things left in the world. The storm, the time of day, the fog and the next area need the streamer to be the host.
 - The developers don't support mods with console players (crossplay).
-- After an action, the game's own message log, where it says who joined, shows who sent it and with what ("Ana: Rose"). Only the streamer sees that.
+- What just happened shows at the top ("Ana (Rose): Poison 20 %"), and what still runs at the right, with its seconds: only on the streamer's screen, in the game's lettering. It's all hidden in the game's menu, which goes on behind it, and on the end screen. What came during the menu shows after it.
 
 ## When it answers what
 
@@ -77,5 +77,7 @@ Checked on 2026-12-24 on PEAK 3.2.0, alone, with a stand-in for Tokio and the pl
 The first `tornado` crashed the game: its target was set through a wrong pointer (`Field::set`, fixed). It has run since.
 
 Checked on 2026-12-26 with the real Tokio and the shared core's `stop`, which has nothing to end here: 18 actions, and one more after a pause.
+
+Checked on 2026-12-27 with a stand-in for Tokio: the messages and the lines, over a poison, a launch, blindness, the Scoutmaster's hunt and a death; with the menu open and right after it; and with the scout passed out, under the bar the game has there. It takes 0.04 ms a frame.
 
 Not checked: a storm blowing (that day's island had one only in part of Roots, and the scout was outside it), `warp_friend` and everything else with other players in the lobby, reviving a dead scout, and a controller.

@@ -4,6 +4,7 @@
 
 use super::Me;
 use std::cell::RefCell;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{not_now, Done};
 use tokio_mod_core::runtime::{arg, class, field, method, unbox_bool, Obj, Pin};
 use tokio_mod_core::timer::Timer;
@@ -33,6 +34,20 @@ impl Effects {
 
 thread_local! {
     static ON: RefCell<Effects> = RefCell::default();
+}
+
+/// What's on, and the seconds it has left.
+pub fn running(now: f64) -> Vec<(&'static str, Left)> {
+    ON.with_borrow(|on| {
+        let all = [
+            ("slow", &on.slow),
+            ("reverse_controls", &on.reverse),
+            ("upside_down", &on.upside_down),
+            ("tunnel_vision", &on.narrow),
+            ("skeleton", &on.skeleton),
+        ];
+        all.into_iter().filter_map(|(id, timer)| Some((id, Left::Seconds(timer.left(now)?)))).collect()
+    })
 }
 
 /// Adds the seconds to one effect's timer. Says whether it was on: one that ran out this frame still

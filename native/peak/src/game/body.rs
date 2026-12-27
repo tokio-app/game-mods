@@ -5,6 +5,7 @@ use super::world::spawn;
 use super::{dead, flag, status, Me};
 use std::cell::Cell;
 use std::ptr::null_mut;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{busy, not_now, Done};
 use tokio_mod_core::runtime::{arg, class, field, list_items, method, Obj};
 use tokio_mod_core::unity::{self, Vec3, UP};
@@ -160,7 +161,19 @@ pub fn camera_shake(seconds: i32) -> Done {
     let (mut amount, mut seconds, mut scale) = (4f32, seconds as f32, 15f32);
     method!("", "GamefeelHandler", "AddPerlinShake", 3)?
         .call(feel, &mut [arg(&mut amount), arg(&mut seconds), arg(&mut scale)])?;
+    // One more shakes along with it, not after it
+    SHAKES.set(SHAKES.get().max(f64::from(unity::time()? + seconds)));
     Ok(())
+}
+
+thread_local! {
+    // Until when the camera shakes, in game time
+    static SHAKES: Cell<f64> = const { Cell::new(0.0) };
+}
+
+pub fn running(now: f64) -> Option<(&'static str, Left)> {
+    let left = SHAKES.get() - now;
+    (left > 0.0).then_some(("camera_shake", Left::Seconds(left)))
 }
 
 #[cfg(test)]

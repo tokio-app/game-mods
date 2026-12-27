@@ -2,8 +2,9 @@
 
 use super::items::{component, spawn as spawn_item};
 use super::Me;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
 use tokio_mod_core::runtime::{arg, class, field, method, string, unbox_bool, Obj, Pin};
 use tokio_mod_core::unity::{self, Quat, Vec3, UP};
@@ -118,6 +119,7 @@ pub fn scoutmaster(me: &Me, seconds: i32) -> Done {
     }
     let mut seconds = seconds as f32;
     method!("", "Scoutmaster", "SetCurrentTarget", 2)?.call(master, &mut [me.character, arg(&mut seconds)])?;
+    HUNTED.set(f64::from(unity::time()? + seconds));
     Ok(())
 }
 
@@ -130,9 +132,29 @@ fn host_only() -> Done {
     }
 }
 
-// A storm asked for: the zone, and how long it should last once the game has started it
 thread_local! {
+    // A storm asked for: the zone, and how long it should last once the game has started it
     static STORM: RefCell<Option<(Pin, f32)>> = const { RefCell::new(None) };
+    // The zone of the last one that started
+    static BLOWS: RefCell<Option<Pin>> = const { RefCell::new(None) };
+    // Until when the Scoutmaster was sent after the scout, in game time
+    static HUNTED: Cell<f64> = const { Cell::new(0.0) };
+}
+
+/// What viewers sent that lasts, and the seconds it has left.
+pub fn running(now: f64) -> Result<Vec<(&'static str, Left)>, String> {
+    let mut running = Vec::new();
+    let hunted = HUNTED.get() - now;
+    if hunted > 0.0 {
+        running.push(("scoutmaster", Left::Seconds(hunted)));
+    }
+    if let Some(zone) = BLOWS.with_borrow(|zone| zone.as_ref().map(Pin::get)) {
+        if unity::alive(zone) && zone_flag(zone, "windActive")? {
+            let left: f32 = field!("", "WindChillZone", "untilSwitch")?.get(zone);
+            running.push(("storm", Left::Seconds(left.max(0.0).into())));
+        }
+    }
+    Ok(running)
 }
 
 fn zone_flag(zone: Obj, flag: &str) -> Result<bool, String> {
@@ -158,6 +180,9 @@ fn storm_zone() -> Result<Obj, Reply> {
 fn last(zone: Obj, seconds: f32) -> Result<(), String> {
     field!("", "WindChillZone", "untilSwitch")?.set(zone, seconds);
     field!("", "WindChillZone", "timeUntilNextWind")?.set(zone, seconds);
+    if let Some(old) = BLOWS.replace(Some(Pin::new(zone))) {
+        old.free();
+    }
     Ok(())
 }
 
