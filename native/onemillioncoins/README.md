@@ -30,11 +30,13 @@ The other actions leave both as they are. Achievements aren't touched.
 - `busy`, which Tokio sends again every second: the game is paused, in a menu, on the lift or in the ending; `spill_bag` with an empty bag, or `fill_bag` with one more than half full; a move while one of the game's tools has the player in the air.
 - `not_now`: what this run can't do, like coins from an empty pile, any out of an empty bank, or another tool when the player only has their hands.
 
+- `not_now` for the tools: one the player has already, or doesn't have to be taken away.
+
 The game pauses itself when its window loses the focus. **Allow background play**, in its settings, keeps it going, and the actions with it.
 
 ## Actions
 
-Seconds add to the same effect still running. Effects on the same thing multiply: `fast_walk` with `reverse_controls` is fast and backwards.
+Seconds add to the same effect still running. Effects on the same thing multiply: `fast_walk` with `reverse_controls` is fast and backwards. `<tool>` is one of the tools below.
 
 | Action             | Amount  | What it does                                                                         | Game call                                                                                             |
 | ------------------ | ------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
@@ -68,8 +70,23 @@ Seconds add to the same effect still running. Effects on the same thing multiply
 | `teleport`         |         | Somewhere else on the same floor, 5 to 25 metres away                                | `FirstPersonController.BlinkTo`                                                                       |
 | `to_start`         |         | Back to where the run started, as the game's Unstuck without its extra minute. Helps | `FirstPersonController.ReturnToSpawn`                                                                 |
 | `random_tool`      |         | Another of the player's tools in hand                                                | `ToolController.Select`                                                                               |
+| `<tool>_on`        |         | Hands the tool over until the vault is loaded again. Helps                           | `GameProgressManager.OwnsItem`, answered by the mod                                                   |
+| `<tool>_off`       |         | Takes it away until the vault is loaded again                                        | The same                                                                                              |
+| `<tool>_lend`      | seconds | Hands it over for a while. Helps                                                     | The same                                                                                              |
+| `<tool>_take`      | seconds | Takes it away for a while                                                            | The same                                                                                              |
 
-After an action, the game's own notice at the bottom of the screen says who sent it and with what ("Ana: Rose").
+## The tools
+
+- `shovel`, `magnet` and `pocket_bank` are the ones a player can earn, and have all four actions.
+- `vacuum`, `tiny_magnet`, `winch`, `singularity`, `rake`, `railgun`, `drillvac`, `grenade`, `blunderbuss`, `stormfork`, `thumper`, `prism` and `transmitter` are in the game, but this version never gives them. They only have `_lend`.
+- None of it reaches the save: loading the vault gives the player the tools they earned.
+- The game's tool bar has room for four. The others show after them, in the same look, for the player to reach with the wheel.
+- What a tool leaves in the vault goes with it: a pocket bank that stands there is packed, and a thrown vacuum grenade bursts, its coins on the floor around the player.
+- Some are very strong: by the game's own words, the seismic thumper digs up to 82,000 coins in one blow from high up.
+
+## On the screen
+
+What just happened shows at the top ("Ana (Rose): Blackout 10 s"), and what still runs at the right, with the seconds it has left. `coins` and `coins_back` count the coins still to move out of all that viewers sent, the ones waiting in Tokio too. It's in the font and colors of the game's own panels, and hides while the player can't act.
 
 ## Checked in the game
 
@@ -87,4 +104,12 @@ Checked on 2026-12-24 on One Million Coins 1.2.2, with a stand-in for Tokio and 
 
 Checked on 2026-12-26 with the real Tokio and the shared core's `stop`: 12 actions, and 500,000 `coins` that stopped on a pause, when the action was turned off and when Tokio closed, by the bank's counter.
 
-Not checked: the last coin and the ending, the actions during a lift ride, tools other than the hands and the shovel, and a controller.
+Checked on 2026-12-27 on One Million Coins 1.2.2, with a stand-in for Tokio and the player using the tools:
+
+- All 16 tools in hand at once, with their models, and 17 places in the tool bar. The game's own books still had only what the player earned, and the saves too.
+- Lent for 40 seconds, the pocket bank was placed and packed itself at the end. The gold winch filled a bag of 248 coins in 2 s.
+- The vacuum grenade, thrown with G while the winch was in hand, took 1,200 coins. When its time was over, exactly those were on the floor, and the coins of the pile, the bag, the bank and the floor still added up.
+- The messages, the lines and the count of the coins on their way ("326 / 12.000") show in the game's look.
+- The mod's answers to `OwnsItem`, about 1,000 a frame, take under 0.1 ms.
+
+Not checked: the last coin and the ending, the actions during a lift ride, and a controller.

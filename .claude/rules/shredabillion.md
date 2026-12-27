@@ -12,8 +12,10 @@ SHRED A BILLION (Steam 5472080, `ShredABillion.exe`; Unity 6000.0 on IL2CPP). On
 - A mod, not the game's own webhook (the user's call: more control and feedback). The webhook (`http://127.0.0.1:<port>/live/<key>`) only passes a LIVE's events to the game's own rules, and answers ok to anything.
 - The money works as One Million Coins' does (the user's call): `bills` from the pile to the shredder, `bills_back` into the pile. Neither has a cap.
 - The money rain falls on the pile and stays there, never on the platform (the user's call).
-- Viewers switch the tools on and off, one action each (the user's call), until the vault is loaded again: ours go over what the game worked out, never into the save.
+- The bucket, the shovel, the vacuum, the jetpack and the drones have the four tool actions of `lent.rs` (the user's call): ours go over what the game worked out, never into the save.
 - An action that helps sets `RunData.dev`, which `RunMath.LeaderboardEligible` refuses. The game's own `DevCheatUse.Mark()` doesn't reach the run. A new action that helps goes in `HELPS` (`game/mod.rs`).
+
+- The messages are the core's, under the money counter, and not in the game's own feed: those are small and gone after 3 seconds (the user's call: "keep the bigger messages").
 
 ## How the game works
 
@@ -27,7 +29,7 @@ SHRED A BILLION (Steam 5472080, `ShredABillion.exe`; Unity 6000.0 on IL2CPP). On
 
 ## Traps
 
-- IL2CPP strips what the game doesn't use, Unity's methods too (`Time.maximumDeltaTime` is gone): check each new one in the game.
+- IL2CPP strips what the game doesn't use, Unity's methods too (`Time.maximumDeltaTime` and `Canvas.set_renderMode` are gone): check each new one in the game.
 - The camera is placed in the player's `Update`. The view effects turn it in `late_tick`, and put it straight first when the game hasn't placed it since (`Turned`).
 - `StreamActions.Jam` only ends if `Tick` is called, which the game does in its stream runs only: `events::tick` does it in every run.
 - The flying bundles are 220 at most, the player's own included: the rain leaves some free (`SPARE`).

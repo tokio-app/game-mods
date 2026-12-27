@@ -6,6 +6,7 @@ use super::player::{others, select, tool, HANDS};
 use super::view::View;
 use super::{unknown, Scene};
 use std::cell::RefCell;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::Done;
 use tokio_mod_core::runtime::{arg, field, method, unbox_bool, Field, Obj};
 use tokio_mod_core::timer::Timer;
@@ -211,6 +212,14 @@ impl Effects {
 
 thread_local! {
     static STATE: RefCell<Effects> = RefCell::default();
+}
+
+/// What's on, and the seconds it has left.
+pub fn running(now: f64) -> Vec<(&'static str, Left)> {
+    STATE.with_borrow(|state| {
+        let all = EFFECTS.iter().zip(&state.timers);
+        all.filter_map(|(effect, timer)| Some((effect.id, Left::Seconds(timer.left(now)?)))).collect()
+    })
 }
 
 /// Game time, with the effects of a vault that's gone forgotten.

@@ -8,16 +8,17 @@
 use super::coming::Coming;
 use super::timed::{self, On};
 use super::{its, player, taking, Scene};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::sync::OnceLock;
+use tokio_mod_core::lent::{self, Said, WAYS};
 use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
 use tokio_mod_core::runtime::{arg, array_get, array_len, class, field, list_items, method, string, Class, Field, Obj};
-use tokio_mod_core::timer::Timer;
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 // The game's ToolType
 pub const HANDS: i32 = 0;
+const VACUUM: i32 = 2;
 const AIR_STRIKE: i32 = 4;
 const BEACON: i32 = 8;
 
@@ -25,26 +26,12 @@ const BEACON: i32 = 8;
 const LENT: [(i32, &str); 7] = [
     (1, "fork"),
     (6, "rake"),
-    (2, "vacuum"),
+    (VACUUM, "vacuum"),
     (3, "grenades"),
     (7, "boomerang"),
     (AIR_STRIKE, "air_strike"),
     (BEACON, "beacon"),
 ];
-
-/// How each tool's actions end: whether it's handed over, and whether only for some seconds.
-const WAYS: [(&str, bool, bool); 4] =
-    [("_on", true, false), ("_off", false, false), ("_lend", true, true), ("_take", false, true)];
-
-/// What viewers said last about a tool: that the player has it, or not.
-#[derive(Clone, Copy, Debug, Default)]
-struct Said {
-    // Until the save is loaded again
-    kept: Option<bool>,
-    // For now, and until when
-    for_now: Option<bool>,
-    until: Timer,
-}
 
 type Each = [Said; LENT.len()];
 
@@ -53,16 +40,18 @@ thread_local! {
     static SAID: RefCell<(usize, Each)> = RefCell::default();
     // Air strikes still to come
     static COMING: RefCell<Coming> = const { RefCell::new(Coming::NONE) };
+    // Whether the tool bar shows other tools than the game's own
+    static SHOWN: Cell<bool> = const { Cell::new(false) };
     // The tools whose lock is ours while the game looks at it, and what it was
     static OURS: RefCell<Vec<(Obj, u8)>> = const { RefCell::new(Vec::new()) };
+    // The vacuum's own strength, by its stats, while it's ours
+    static WEAK: Cell<Option<(Obj, f32)>> = const { Cell::new(None) };
 }
 
 /// The actions that hand a tool over or take it away, and whether each takes an amount: its seconds.
 pub fn actions() -> Vec<(&'static str, bool)> {
     static IDS: OnceLock<Vec<(String, bool)>> = OnceLock::new();
-    let ids = IDS.get_or_init(|| {
-        LENT.iter().flat_map(|(_, tool)| WAYS.map(|(end, _, timed)| (format!("{tool}{end}"), timed))).collect()
-    });
+    let ids = IDS.get_or_init(|| lent::actions(LENT.map(|(_, tool)| tool)));
     ids.iter().map(|(id, timed)| (id.as_str(), *timed)).collect()
 }
 
@@ -73,8 +62,7 @@ pub fn start(scene: &Scene, id: &str, seconds: i32) -> Result<bool, Reply> {
     let mut each = said(scene);
     let has = has(tool(scene, kind)?, &each)?;
     let said = &mut each[at / WAYS.len()];
-    // Lent for now, it can still be handed over for good; lent again, it stays longer
-    if has == on && (if timed { said.for_now != Some(on) } else { said.for_now.is_none() }) {
+    if !said.changes(has, on, timed) {
         return Err(not_now(if on { "The player has it already." } else { "The player doesn't have it." }));
     }
     said.say(on, timed.then_some((f64::from(unity::time()?), f64::from(seconds))));
@@ -86,34 +74,10 @@ pub fn start(scene: &Scene, id: &str, seconds: i32) -> Result<bool, Reply> {
     Ok(true)
 }
 
-impl Said {
-    /// From now on, or for so many seconds from `now`: more of the same add to them.
-    fn say(&mut self, on: bool, seconds: Option<(f64, f64)>) {
-        let Some((now, seconds)) = seconds else {
-            *self = Said { kept: Some(on), ..Said::default() };
-            return;
-        };
-        if self.for_now != Some(on) {
-            *self = Said { kept: self.kept, for_now: Some(on), until: Timer::default() };
-        }
-        self.until.add(now, seconds);
-    }
-
-    /// Whether what was said for now is over, once.
-    fn over(&mut self, now: f64) -> bool {
-        let over = self.until.ended(now);
-        if over {
-            self.for_now = None;
-        }
-        over
-    }
-}
-
 /// The tools lent or taken for now, by their action, and the seconds each has left.
 pub fn running(scene: &Scene, now: f64) -> Vec<(&'static str, f64)> {
     let action = |(tool, said): (usize, &Said)| {
-        let (on, left) = (said.for_now?, said.until.left(now)?);
-        let way = WAYS.iter().position(|(_, way, timed)| *timed && *way == on)?;
+        let (way, left) = said.left(now)?;
         Some((actions()[tool * WAYS.len() + way].0, left))
     };
     said(scene).iter().enumerate().filter_map(action).collect()
@@ -124,11 +88,12 @@ pub fn stop() {
     COMING.take();
 }
 
-/// On every frame: ends what viewers said for now, and sends the next air strike.
+/// On every frame: ends what viewers said for now, shows the tools there are, and sends the next air strike.
 pub fn tick() -> Result<(), String> {
-    let running = SAID.with_borrow(|(_, each)| each.iter().any(|said| said.until.on()));
+    let running = SAID.with_borrow(|(_, each)| each.iter().any(Said::for_now));
+    let shown = SHOWN.get() || timed::is_on("bare_hands") || SAID.with_borrow(|(_, each)| any(each));
     let coming = !COMING.with_borrow(Coming::idle);
-    if !running && !coming {
+    if !running && !shown && !coming {
         return Ok(());
     }
     let Some(scene) = Scene::find()? else { return Ok(()) };
@@ -144,38 +109,50 @@ pub fn tick() -> Result<(), String> {
             settle(&scene)?;
         }
     }
+    if shown {
+        show(&scene)?;
+    }
     if coming && COMING.with_borrow_mut(|coming| coming.due(&scene, STRIKES))? && !air_strike(&scene)? {
         COMING.with_borrow_mut(Coming::later);
     }
     Ok(())
 }
 
-/// Has the player's hands, their tool bar and the field match what viewers said.
+/// Has the player's hands and the field match what viewers said.
 fn settle(scene: &Scene) -> Result<(), String> {
     if !has(in_hand(scene)?, &said(scene))? {
         select(scene, HANDS)?;
     }
-    show(scene, timed::is_on("bare_hands"))?;
     beacon_away(scene)
 }
 
+/// Whether viewers said anything about a tool.
+fn any(each: &Each) -> bool {
+    each.iter().any(|said| said.has().is_some())
+}
+
 /// Shows the tools the player has, as viewers left them, in the game's tool bar. It has a slot for every
-/// tool, and hides the ones still to be bought.
-fn show(scene: &Scene, bare: bool) -> Result<(), String> {
-    let each = said(scene);
-    let bars = unity::find_all(class!("QuadrillionCarrots.UI", "HUDTools")?)?;
-    for bar in 0..array_len(bars) {
-        let slots: Obj = field!("QuadrillionCarrots.UI", "HUDTools", "_tools")?.get(array_get(bars, bar));
-        for i in 0..if slots.is_null() { 0 } else { array_len(slots) } {
-            let slot = array_get(slots, i);
-            // The one Unity copies the bar from has no tools in its slots
-            let tool: Obj = field!("QuadrillionCarrots.UI", "ToolElement", "_tool")?.get(slot);
-            if unity::alive(slot) && unity::alive(tool) {
-                let shown = if bare { kind(tool)? == HANDS } else { has(tool, &each)? };
-                unity::set_active(unity::game_object(slot)?, shown)?;
+/// tool, and hides the ones still to be bought, again each time a menu closes.
+fn show(scene: &Scene) -> Result<(), String> {
+    let bar = unity::find_any(class!("QuadrillionCarrots.UI", "HUDTools")?)?;
+    // It's hidden behind a menu
+    if !unity::alive(bar) {
+        return Ok(());
+    }
+    let (each, bare) = (said(scene), timed::is_on("bare_hands"));
+    let slots: Obj = field!("QuadrillionCarrots.UI", "HUDTools", "_tools")?.get(bar);
+    for i in 0..array_len(slots) {
+        let slot = array_get(slots, i);
+        let tool: Obj = field!("QuadrillionCarrots.UI", "ToolElement", "_tool")?.get(slot);
+        if unity::alive(slot) && unity::alive(tool) {
+            let (slot, there) =
+                (unity::game_object(slot)?, if bare { kind(tool)? == HANDS } else { has(tool, &each)? });
+            if unity::is_active(slot)? != there {
+                unity::set_active(slot, there)?;
             }
         }
     }
+    SHOWN.set(bare || any(&each));
     Ok(())
 }
 
@@ -209,7 +186,7 @@ fn has(tool: Obj, each: &Each) -> Result<bool, String> {
 }
 
 fn ours(kind: i32, each: &Each) -> Option<bool> {
-    LENT.iter().zip(each).find(|((lent, _), _)| *lent == kind).and_then(|(_, said)| said.for_now.or(said.kept))
+    LENT.iter().zip(each).find(|((lent, _), _)| *lent == kind).and_then(|(_, said)| said.has())
 }
 
 fn unlocked() -> Result<Field, String> {
@@ -224,7 +201,7 @@ pub fn picking(selector: Obj) -> Result<(), String> {
 /// Has the game see the player's tools as viewers left them, and none with bare hands, until `take_back`.
 pub fn lend(tools: &[Obj]) -> Result<(), String> {
     let bare = timed::is_on("bare_hands");
-    if !bare && SAID.with_borrow(|(_, each)| each.iter().all(|said| said.for_now.or(said.kept).is_none())) {
+    if !bare && SAID.with_borrow(|(_, each)| each.iter().all(|said| said.has().is_none())) {
         return Ok(());
     }
     let Some(scene) = Scene::find()? else { return Ok(()) };
@@ -236,15 +213,41 @@ pub fn lend(tools: &[Obj]) -> Result<(), String> {
             let was = unlocked()?.get(tool);
             OURS.with_borrow_mut(|changed| changed.push((tool, was)));
             unlocked()?.set(tool, u8::from(ours));
+            if ours && kind == VACUUM {
+                strengthen(&scene, tool)?;
+            }
         }
     }
     Ok(())
 }
 
-/// Right after: what's unlocked is the game's own again.
+// How many times as hard as the player's hands a vacuum that viewers hand over pulls
+const PULLS: f32 = 2.0;
+
+/// Has the vacuum pull planted carrots too (the user's call): the game's own takes only loose ones, and none of its
+/// upgrades changes that.
+fn strengthen(scene: &Scene, vacuum: Obj) -> Result<(), String> {
+    let stats = field!("QuadrillionCarrots", "Tool", "_stats")?;
+    let (hands, vacuum): (Obj, Obj) = (stats.get(tool(scene, HANDS)?), stats.get(vacuum));
+    // Of each time, and how many times a second
+    let (damage, rate) = (
+        field!("QuadrillionCarrots", "ToolStats", "Damage")?,
+        field!("QuadrillionCarrots", "ToolStats", "HarvestRate")?,
+    );
+    let own: f32 = damage.get(vacuum);
+    WEAK.set(Some((vacuum, own)));
+    let ours = PULLS * damage.get::<f32>(hands) * rate.get::<f32>(hands) / rate.get::<f32>(vacuum);
+    damage.set(vacuum, own.max(ours));
+    Ok(())
+}
+
+/// Right after: what's unlocked is the game's own again, and so is the vacuum.
 pub fn take_back() -> Result<(), String> {
     for (tool, was) in OURS.take() {
         unlocked()?.set(tool, was);
+    }
+    if let Some((vacuum, own)) = WEAK.take() {
+        field!("QuadrillionCarrots", "ToolStats", "Damage")?.set(vacuum, own);
     }
     Ok(())
 }
@@ -350,10 +353,7 @@ impl Tools {
             self.jammed = jammed;
             work(scene, !jammed)?;
         }
-        if bare != self.bare {
-            self.bare = bare;
-            show(scene, bare)?;
-        }
+        self.bare = bare;
         if bare {
             // One handed over meanwhile is put away too
             let kind = kind(in_hand(scene)?)?;
@@ -471,24 +471,7 @@ mod tests {
         assert_eq!(ours(1, &each), Some(false));
         assert_eq!(ours(2, &each), None);
         // Nobody takes the player's hands
-        assert_eq!(ours(HANDS, &[Said { kept: Some(false), ..Said::default() }; LENT.len()]), None);
-    }
-
-    #[test]
-    fn whats_said_for_now_goes_over_the_rest_until_its_over() {
-        let mut each = Each::default();
-        each[0].say(true, None);
-        each[0].say(false, Some((100.0, 10.0)));
-        assert_eq!(ours(1, &each), Some(false));
-        // More of the same add their seconds
-        each[0].say(false, Some((105.0, 10.0)));
-        assert!(!each[0].over(119.0));
-        assert!(each[0].over(120.0));
-        assert_eq!(ours(1, &each), Some(true));
-        // The other way starts over
-        each[0].say(false, Some((200.0, 100.0)));
-        each[0].say(true, Some((210.0, 5.0)));
-        assert!(each[0].over(215.0));
+        assert_eq!(ours(HANDS, &[each[0]; LENT.len()]), None);
     }
 
     #[test]

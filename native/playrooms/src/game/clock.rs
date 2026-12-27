@@ -1,7 +1,7 @@
 //! The shift's countdown. DayTimeService keeps its phase's time in _timer: by day it counts up to
 //! _currentDayDuration, by night up from below to 0, and the HUD shows what's left of either.
 
-use super::{busy, Done};
+use super::{busy, not_now, Done};
 use tokio_mod_core::runtime::{field, method, unbox_bool, Obj};
 
 // DayTimeService's phases: 0 day, 1 dusk, 2 night, 3 dawn
@@ -15,6 +15,29 @@ const DAY_LEFT_AT_LEAST: f32 = 10.0;
 // The timer is a float: much past this much left, a frame's step rounds away and the clock stops
 const LEFT_AT_MOST: f32 = 100_000.0;
 
+fn phase(day: Obj) -> Result<i32, String> {
+    Ok(field!("TwoPixels.DayTime", "DayTimeService", "_phase")?.get(day))
+}
+
+/// Ends the night.
+pub fn sunrise(day: Obj) -> Done {
+    match phase(day)? {
+        NIGHT => method!("TwoPixels.DayTime", "DayTimeService", "WakeUp", 0)?.call(day, &mut [])?,
+        DAY => return Err(not_now("It's day.")),
+        _ => return Err(busy("Between day and night")),
+    };
+    Ok(())
+}
+
+/// Starts the day over. The game's own does nothing by night, so a new day starts then.
+pub fn restart(day: Obj) -> Done {
+    if phase(day)? != DAY {
+        return sunrise(day);
+    }
+    method!("TwoPixels.DayTime", "DayTimeService", "RestartDay", 0)?.call(day, &mut [])?;
+    Ok(())
+}
+
 /// Adds seconds to the day or night left, or takes them away when negative.
 pub fn shift(day: Obj, seconds: f32) -> Done {
     let started = method!("TwoPixels.DayTime", "DayTimeService", "get_HasStarted", 0)?.call(day, &mut [])?;
@@ -23,7 +46,7 @@ pub fn shift(day: Obj, seconds: f32) -> Done {
     }
     let timer = field!("TwoPixels.DayTime", "DayTimeService", "_timer")?;
     let now: f32 = timer.get(day);
-    let next = match field!("TwoPixels.DayTime", "DayTimeService", "_phase")?.get::<i32>(day) {
+    let next = match phase(day)? {
         DAY => {
             let duration: f32 = field!("TwoPixels.DayTime", "DayTimeService", "_currentDayDuration")?.get(day);
             day_timer(now, duration, seconds)

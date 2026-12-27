@@ -6,9 +6,11 @@
 //! never makes or loses one: it only moves them between the pile, the bag, the bank and the floor.
 
 mod coins;
+mod hud;
 mod pile;
 mod player;
 mod timed;
+mod tools;
 mod view;
 
 use tokio_mod_core::log::Once;
@@ -16,7 +18,7 @@ use tokio_mod_core::protocol::{busy, not_in_game, Done, Reply, Request, NOT_IN_G
 use tokio_mod_core::runtime::{arg, class, field, method, read_string, string, unbox_bool, Obj};
 use tokio_mod_core::{log, unity};
 
-/// Each action id, and whether it takes an amount. The timed ones follow (`catalog`).
+/// Each action id, and whether it takes an amount. The timed ones and the tools' own follow (`catalog`).
 const ACTIONS: &[(&str, bool)] = &[
     ("coins", true),
     ("coins_back", true),
@@ -51,17 +53,14 @@ const HELPS: &[&str] = &[
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
-    ACTIONS.iter().copied().chain(timed::EFFECTS.iter().map(|e| (e.id, true))).collect()
+    ACTIONS.iter().copied().chain(timed::EFFECTS.iter().map(|e| (e.id, true))).chain(tools::actions()).collect()
 }
 
 /// Runs one request.
 pub fn run(request: &Request, _: Obj) -> Reply {
-    match playing().and_then(|scene| dispatch(&scene, request).map(|()| scene)) {
-        Ok(scene) => {
-            static FAILED: Once = Once::new();
-            if let Err(e) = notice(&scene, request) {
-                FAILED.log(&format!("Notices: {e}"));
-            }
+    match playing().and_then(|scene| dispatch(&scene, request)) {
+        Ok(()) => {
+            tokio_mod_core::hud::say(request);
             Reply::Done
         }
         Err(reply) => reply,
@@ -82,14 +81,15 @@ fn dispatch(scene: &Scene, request: &Request) -> Done {
         "spin" => timed::spin(scene)?,
         "teleport" => player::teleport(scene)?,
         "to_start" => player::to_start(scene)?,
-        "random_tool" => player::random_tool(scene)?,
+        "random_tool" => tools::random_tool(scene)?,
+        _ if tools::start(scene, id, amount)? => {}
         _ => timed::start(scene, id, amount)?,
     }
     // Before the first coin moves: a delivery starts in the tick, after the frame's requests
     if GIVES.contains(&id) {
         off_the_lifetime_board(scene)?;
     }
-    if HELPS.contains(&id) {
+    if HELPS.contains(&id) || tools::gives(id) {
         off_the_speedrun_boards(scene)?;
     }
     Ok(())
@@ -136,12 +136,20 @@ fn unknown(id: &str) -> Reply {
 pub fn tick(_: Obj) {
     static TIMED: Once = Once::new();
     static COINS: Once = Once::new();
+    static TOOLS: Once = Once::new();
+    static HUD: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
     }
     if let Err(e) = coins::tick() {
         COINS.log(&format!("Coins: {e}"));
+    }
+    if let Err(e) = tools::tick() {
+        TOOLS.log(&format!("Tools: {e}"));
+    }
+    if let Err(e) = hud::tick() {
+        HUD.log(&format!("The screen: {e}"));
     }
 }
 
@@ -237,26 +245,6 @@ fn playing() -> Result<Scene, Reply> {
     Ok(scene)
 }
 
-const NOTICE_SECONDS: f32 = 3.0;
-
-/// Who set it off and with what ("Ana: Rose"), in the game's own notices.
-fn notice(scene: &Scene, request: &Request) -> Result<(), String> {
-    let Some(who) = &request.who else { return Ok(()) };
-    let line = notice_line(who, request.cause.as_deref());
-    method!("GoldDigger", "GoldDiggerHUD", "ShowNotification", 2)?
-        .call(scene.hud, &mut [string(&line), arg(&mut { NOTICE_SECONDS })])?;
-    Ok(())
-}
-
-// The notices take Unity's rich text tags, which a viewer's name mustn't be able to write
-fn notice_line(who: &str, cause: Option<&str>) -> String {
-    let plain = |s: &str| s.replace(['<', '>'], "");
-    match cause {
-        Some(cause) => format!("{}: {}", plain(who), plain(cause)),
-        None => plain(who),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,12 +270,5 @@ mod tests {
     fn a_run_with_gifts_has_an_id_the_lifetime_board_skips() {
         let id = uncounted("0123456789abcdef0123456789abcdef");
         assert!(id.len() > LONGEST_ID && id.starts_with("0123456789abcdef0123456789abcdef-"));
-    }
-
-    #[test]
-    fn a_viewers_name_cant_write_tags() {
-        assert_eq!(notice_line("Ana", Some("Rose")), "Ana: Rose");
-        assert_eq!(notice_line("<size=900>Ana", Some("<b>Rose</b>")), "size=900Ana: bRose/b");
-        assert_eq!(notice_line("Ana", None), "Ana");
     }
 }

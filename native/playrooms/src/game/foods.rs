@@ -3,6 +3,7 @@
 
 use super::{unity, Done};
 use std::cell::RefCell;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{Reply, FAILED};
 use tokio_mod_core::runtime::{class, method, read_string, string, Obj};
 
@@ -59,6 +60,12 @@ pub fn eat(food: &str) -> Done {
     let until = unity::time()? + seconds;
     BOOSTS_ON.with_borrow_mut(|b| b.active.push((food, handle, until)));
     Ok(())
+}
+
+/// The boosts still on, and the seconds each has left.
+pub fn running(now: f32) -> Vec<(&'static str, Left)> {
+    let left = |until: f32| Left::Seconds(f64::from(until - now).max(0.0));
+    BOOSTS_ON.with_borrow(|b| b.active.iter().map(|(food, _, until)| (*food, left(*until))).collect())
 }
 
 pub fn tick() -> Result<(), String> {

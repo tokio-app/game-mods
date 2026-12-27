@@ -6,6 +6,7 @@
 use super::{player, Done};
 use std::cell::RefCell;
 use std::ffi::c_void;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{busy, Reply};
 use tokio_mod_core::runtime::{arg, class, field, method, string, unbox, unbox_bool, Method, Obj};
 use tokio_mod_core::timer::Timer;
@@ -63,6 +64,15 @@ impl Effects {
 
 thread_local! {
     static ON: RefCell<Effects> = RefCell::default();
+}
+
+/// What's on, and the seconds it has left.
+pub fn running(now: f64) -> Vec<(&'static str, Left)> {
+    ON.with_borrow(|on| {
+        let ours = [("camera_shake", &on.shake), ("fly", &on.fly)];
+        let all = ours.into_iter().chain(on.boosts.iter().map(|(boost, timer)| (boost.id, timer)));
+        all.filter_map(|(id, timer)| Some((id, Left::Seconds(timer.left(now)?)))).collect()
+    })
 }
 
 // Degrees, and their speed in degrees per second

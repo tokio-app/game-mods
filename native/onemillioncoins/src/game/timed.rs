@@ -1,10 +1,11 @@
 //! The effects that last some seconds, and the spin. One sent while it runs adds its seconds (a spin,
 //! its turn). They run on game time, so a pause holds them, and go with the vault they started in.
 
-use super::player::{others, select, tool, HANDS};
+use super::tools::{self, others, select, tool, HANDS};
 use super::view::View;
 use super::{unknown, Scene};
 use std::cell::RefCell;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::Done;
 use tokio_mod_core::runtime::{arg, field, method, unbox, Field};
 use tokio_mod_core::timer::Timer;
@@ -139,6 +140,14 @@ thread_local! {
     static STATE: RefCell<Effects> = RefCell::default();
 }
 
+/// What's on, and the seconds it has left.
+pub fn running(now: f64) -> Vec<(&'static str, Left)> {
+    STATE.with_borrow(|state| {
+        let all = EFFECTS.iter().zip(&state.timers);
+        all.filter_map(|(effect, timer)| Some((effect.id, Left::Seconds(timer.left(now)?)))).collect()
+    })
+}
+
 /// Game time, with the effects of a vault that's gone forgotten.
 fn begin(scene: &Scene) -> Result<f64, String> {
     let now = f64::from(unity::time()?);
@@ -183,6 +192,7 @@ pub fn tick() -> Result<(), String> {
         // The vault is gone, and everything the effects changed with it
         _ => {
             STATE.take();
+            tools::bare(None);
             return Ok(());
         }
     };
@@ -228,6 +238,7 @@ fn hands(scene: &Scene, on: &On, now: f64, before: &mut Option<i32>) -> Result<(
     if on.is("tool_jam") {
         field!("GoldDigger", "ToolController", "_nextUseTime")?.set(scene.tools, (now + JAM) as f32);
     }
+    tools::bare(on.is("bare_hands").then_some(scene));
     if on.is("bare_hands") {
         let equipped = tool(scene)?;
         if equipped != HANDS {

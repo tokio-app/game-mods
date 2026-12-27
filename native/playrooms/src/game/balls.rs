@@ -5,24 +5,40 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use tokio_mod_core::log;
+use tokio_mod_core::notice::{self, Left, COUNTER};
 use tokio_mod_core::protocol::Reply;
-use tokio_mod_core::runtime::{arg, class, method, unbox, unbox_bool, Method, Obj, Pin};
+use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Method, Obj, Pin};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
+#[derive(PartialEq)]
+enum Kind {
     Plain,
     Golden,
     Rainbow,
 }
 
 // In view: around a spot in front of the player. Around: anywhere near. Burst: out from the player.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Place {
+#[derive(PartialEq)]
+enum Place {
     InView,
     Around,
     Burst,
 }
+
+/// What an action drops, and where.
+pub struct Rain {
+    pub id: &'static str,
+    kind: Kind,
+    place: Place,
+}
+
+pub const RAINS: &[Rain] = &[
+    Rain { id: "rain_balls", kind: Kind::Plain, place: Place::InView },
+    Rain { id: "rain_balls_around", kind: Kind::Plain, place: Place::Around },
+    Rain { id: "rain_golden", kind: Kind::Golden, place: Place::InView },
+    Rain { id: "rain_rainbow", kind: Kind::Rainbow, place: Place::InView },
+    Rain { id: "ball_burst", kind: Kind::Plain, place: Place::Burst },
+];
 
 // More at once goes over the game's per-frame budget for new objects, and taking a ball away costs as much
 const PER_FRAME: i32 = 50;
@@ -31,13 +47,14 @@ const PER_SECOND: f32 = 200.0;
 // The most still to fall, about a minute's rain: one of 1.8 million fell for the rest of a stream. The events that don't
 // fit wait their turn in Tokio, where a pause drops them. Tokio's MOD_ACTIONS has this as the rains' max
 const LONGEST: i32 = 10_000;
-// The most of viewers' balls lying around, the oldest make room, and the most of a burst (its max in Tokio). Each stays
-// an object of its own, where the game puts its own to sleep (its Twitch rain stops at 400)
+// The most of viewers' balls lying around, and the most of a burst (its max in Tokio). Each stays an object of its own,
+// where the game puts its own to sleep (its Twitch rain stops at 400). The oldest make room, and fall again later
 const MOST: i32 = 1_000;
+// How many of those are looked at on each frame, for whether the player picked them up: all of them within a second
+const LOOKS: usize = 40;
 
 struct Batch {
-    kind: Kind,
-    place: Place,
+    rain: &'static Rain,
     left: i32,
 }
 
@@ -56,8 +73,12 @@ struct Balls {
     // The part of a ball due by the last frame of a rain, and when that was in game time
     due: f32,
     last: f32,
-    // The ones that fell, the oldest first
+    // The ones lying around, the oldest first
     fallen: VecDeque<Pin>,
+    // The next of them to look at
+    next: usize,
+    // How many made room for others: the player has all of them to pick up
+    owed: i32,
     cleaning: VecDeque<Cleaning>,
     // The BallService all that is for, compared only: a new shift has another
     service: usize,
@@ -76,6 +97,26 @@ impl Balls {
 
     fn left(&self) -> i32 {
         self.waiting.iter().map(|b| b.left).sum()
+    }
+
+    fn idle(&self) -> bool {
+        self.waiting.is_empty() && self.cleaning.is_empty() && self.fallen.is_empty() && self.owed == 0
+    }
+
+    /// Has the ones that made room fall again, a wave at a time: once the player picked up half of what may lie around.
+    fn again(&mut self) {
+        let lying = self.fallen.len() as i32;
+        let left = self.owed.min(MOST - lying);
+        if left > 0 && lying <= MOST / 2 && self.waiting.is_empty() {
+            self.owed -= left;
+            self.waiting.push_back(Batch { rain: &RAINS[0], left });
+        }
+    }
+
+    /// Lets go of all of them, for another shift.
+    fn reset(&mut self, service: Obj) {
+        self.fallen.drain(..).for_each(Pin::free);
+        *self = Balls { service: service as usize, ..Balls::default() };
     }
 }
 
@@ -113,24 +154,24 @@ fn dying() -> bool {
 fn of_shift<T>(service: Obj, change: impl FnOnce(&mut Balls) -> T) -> T {
     BALLS.with_borrow_mut(|balls| {
         if balls.service != service as usize {
-            balls.fallen.drain(..).for_each(Pin::free);
-            *balls = Balls { service: service as usize, ..Balls::default() };
+            balls.reset(service);
         }
         change(balls)
     })
 }
 
-pub fn rain(amount: i32, kind: Kind, place: Place) -> Done {
+pub fn rain(rain: &'static Rain, amount: i32) -> Done {
     let service = ball_service()?;
     // Golden balls are the game's event's: their look and value come from its rain, only during a run of it
-    if kind == Kind::Golden && (!is_event_run()? || seasonal_rain()?.is_null()) {
+    if rain.kind == Kind::Golden && (!is_event_run()? || seasonal_rain()?.is_null()) {
         return Err(not_now("No golden balls outside the game's event"));
     }
     of_shift(service, |balls| {
-        let left = taken(balls.left(), amount, place).ok_or_else(|| busy("So many balls are still falling."))?;
-        let batch = Batch { kind, place, left };
+        let burst = rain.place == Place::Burst;
+        let left = taken(balls.left(), amount, burst).ok_or_else(|| busy("So many balls are still falling."))?;
+        let batch = Batch { rain, left };
         // A burst doesn't wait for a rain to end
-        if place == Place::Burst {
+        if burst {
             balls.waiting.push_front(batch);
         } else {
             balls.waiting.push_back(batch);
@@ -140,30 +181,82 @@ pub fn rain(amount: i32, kind: Kind, place: Place) -> Done {
 }
 
 /// How many of an event's balls fall, with so many still waiting to. None while there's no room for them.
-fn taken(waiting: i32, amount: i32, place: Place) -> Option<i32> {
+fn taken(waiting: i32, amount: i32, burst: bool) -> Option<i32> {
     // More of a burst than may lie around would be gone before it lands
-    let amount = amount.min(if place == Place::Burst { MOST } else { LONGEST });
+    let amount = amount.min(if burst { MOST } else { LONGEST });
     (waiting == 0 || waiting + amount <= LONGEST).then_some(amount)
+}
+
+/// How many of viewers' balls the player still has to pick up, on one counter (the user's call), and how many are still to
+/// be cleaned.
+pub fn running() -> Vec<(&'static str, Left)> {
+    BALLS.with_borrow(|balls| {
+        let dirty = |around| balls.cleaning.iter().filter(|c| c.around == around).map(|c| c.left).sum();
+        let left = balls.left() + balls.fallen.len() as i32 + balls.owed;
+        let all = [(COUNTER, left), ("clean_balls", dirty(false)), ("clean_balls_around", dirty(true))];
+        all.map(|(id, left)| (id, Left::Count(left.into()))).to_vec()
+    })
 }
 
 /// Drops what's still to fall or to be cleaned.
 pub fn stop() {
     BALLS.with_borrow_mut(|balls| {
-        if !balls.waiting.is_empty() {
-            log!("Stopped the rain, {} balls short.", balls.left());
+        let dropped = balls.left() + std::mem::take(&mut balls.owed);
+        if dropped > 0 {
+            log!("Stopped the rain, {dropped} balls short.");
         }
         balls.waiting.clear();
         balls.cleaning.clear();
     });
 }
 
+/// Forgets the balls that were picked up or went into a pit, some on each frame.
+fn forget_collected() -> Result<(), String> {
+    let loose = method!("TwoPixels.Ball", "Ball", "get_IsLoose", 0)?;
+    BALLS.with_borrow_mut(|balls| {
+        for _ in 0..LOOKS.min(balls.fallen.len()) {
+            if balls.next >= balls.fallen.len() {
+                balls.next = 0;
+            }
+            let Some(ball) = balls.fallen.get(balls.next).map(Pin::get) else { break };
+            if unity::alive(ball) && unbox_bool(loose.call(ball, &mut [])?)? {
+                balls.next += 1;
+            } else if let Some(gone) = balls.fallen.remove(balls.next) {
+                gone.free();
+            }
+        }
+        Ok(())
+    })
+}
+
+// How long the hands wait at a time, renewed on every frame
+const HOLD: f64 = 0.2;
+
+/// Has the hands pick nothing up: they wait a moment after each ball, and this wait goes on.
+pub fn hold(now: f64) -> Result<(), String> {
+    let service = unity::find_any(class!("TwoPixels.Ball", "BallService")?)?;
+    if unity::alive(service) {
+        field!("TwoPixels.Ball", "BallService", "_nextCollectTime")?.set(service, (now + HOLD) as f32);
+    }
+    Ok(())
+}
+
 pub fn tick() -> Result<(), String> {
-    if BALLS.with_borrow(|balls| balls.waiting.is_empty() && balls.cleaning.is_empty()) {
+    if BALLS.with_borrow(Balls::idle) {
         return Ok(());
     }
     let service = unity::find_any(class!("TwoPixels.Ball", "BallService")?)?;
-    // The shift ended, or the player died
-    if !unity::alive(service) || BALLS.with_borrow(|balls| balls.service != service as usize) || dying() {
+    // The shift ended, and its balls with it
+    if !unity::alive(service) || BALLS.with_borrow(|balls| balls.service != service as usize) {
+        BALLS.with_borrow_mut(|balls| balls.reset(service));
+        return Ok(());
+    }
+    forget_collected()?;
+    BALLS.with_borrow_mut(Balls::again);
+    if BALLS.with_borrow(|balls| balls.waiting.is_empty() && balls.cleaning.is_empty() && balls.owed == 0) {
+        return Ok(());
+    }
+    if dying() {
         stop();
         return Ok(());
     }
@@ -174,7 +267,7 @@ pub fn tick() -> Result<(), String> {
     // Dropping the rest logs each failure once, instead of failing again every frame
     if let Err(e) = drop_some(service, eye, forward) {
         log!("Balls stopped: {e}");
-        BALLS.with_borrow_mut(|balls| balls.waiting.clear());
+        stop();
     }
     if let Err(e) = clean_some(service, eye) {
         log!("Cleaning stopped: {e}");
@@ -187,17 +280,14 @@ pub fn tick() -> Result<(), String> {
 fn drop_some(service: Obj, eye: Vec3, forward: Vec3) -> Result<(), String> {
     let now = unity::time()?;
     let mut budget = BALLS.with_borrow_mut(|balls| match balls.waiting.front() {
-        Some(batch) if batch.place == Place::Burst => PER_FRAME,
+        Some(batch) if batch.rain.place == Place::Burst => PER_FRAME,
         _ => balls.due(now),
     });
     while budget > 0 {
-        let Some((kind, place, count)) =
-            BALLS.with_borrow(|balls| balls.waiting.front().map(|b| (b.kind, b.place, b.left.min(budget))))
-        else {
-            break;
-        };
+        let next = BALLS.with_borrow(|balls| balls.waiting.front().map(|b| (b.rain, b.left.min(budget))));
+        let Some((rain, count)) = next else { break };
         for _ in 0..count {
-            let ball = spawn(service, eye, forward, kind, place)?;
+            let ball = spawn(service, eye, forward, rain)?;
             keep(service, ball)?;
         }
         budget -= count;
@@ -238,14 +328,15 @@ fn keep(service: Obj, ball: Obj) -> Result<(), String> {
             && unbox_bool(method!("TwoPixels.Ball", "Ball", "get_IsLoose", 0)?.call(oldest, &mut [])?)?
         {
             method!("TwoPixels.Ball", "BallService", "DespawnLooseBall", 1)?.call(service, &mut [oldest])?;
+            BALLS.with_borrow_mut(|balls| balls.owed += 1);
         }
     }
     Ok(())
 }
 
-fn spawn(service: Obj, eye: Vec3, forward: Vec3, kind: Kind, place: Place) -> Result<Obj, String> {
+fn spawn(service: Obj, eye: Vec3, forward: Vec3, rain: &Rain) -> Result<Obj, String> {
     let mut velocity = Vec3::default();
-    let mut position = match place {
+    let mut position = match rain.place {
         Place::Burst => {
             // From chest height, outward and up, each from a slightly different spot so they don't collide at once
             let yaw = unity::range(0.0, 360.0).to_radians();
@@ -262,7 +353,7 @@ fn spawn(service: Obj, eye: Vec3, forward: Vec3, kind: Kind, place: Place) -> Re
         let m = method!("TwoPixels.Ball", "BallService", "SpawnLooseBall", 5)?;
         m.call(service, &mut [arg(position), arg(velocity), null_mut(), null_mut(), arg(&mut scale)])
     };
-    match kind {
+    match rain.kind {
         Kind::Golden => {
             // Gone since it was queued: the rest drop as plain balls rather than not at all
             let rain = seasonal_rain()?;
@@ -301,6 +392,7 @@ fn drop_point(eye: Vec3, center: Vec3, radius: f32, same_room: bool) -> Result<V
 pub fn clean(amount: i32, around: bool) -> Done {
     let spots = if around { 5 } else { 1 };
     of_shift(ball_service()?, |balls| balls.cleaning.push_back(Cleaning { left: amount, around, spot: None, spots }));
+    notice::taken(if around { "clean_balls_around" } else { "clean_balls" }, amount.into());
     Ok(())
 }
 
@@ -435,13 +527,29 @@ mod tests {
 
     #[test]
     fn an_event_never_brings_more_balls_than_the_game_takes() {
-        assert_eq!(taken(0, 50, Place::InView), Some(50));
-        assert_eq!(taken(0, 1_800_000, Place::InView), Some(LONGEST));
-        assert_eq!(taken(0, 1_800_000, Place::Burst), Some(MOST));
+        assert_eq!(taken(0, 50, false), Some(50));
+        assert_eq!(taken(0, 1_800_000, false), Some(LONGEST));
+        assert_eq!(taken(0, 1_800_000, true), Some(MOST));
         // The next ones join while they fit, and wait in Tokio when they don't
-        assert_eq!(taken(LONGEST - 50, 50, Place::Around), Some(50));
-        assert_eq!(taken(LONGEST - 49, 50, Place::Around), None);
-        assert_eq!(taken(1, i32::MAX, Place::InView), None);
+        assert_eq!(taken(LONGEST - 50, 50, false), Some(50));
+        assert_eq!(taken(LONGEST - 49, 50, false), None);
+        assert_eq!(taken(1, i32::MAX, false), None);
+    }
+
+    #[test]
+    fn the_balls_that_made_room_fall_again_in_waves() {
+        let mut balls = Balls { owed: 1_800, ..Balls::default() };
+        balls.again();
+        assert_eq!((balls.left(), balls.owed), (MOST, 800));
+        // Only once those fell
+        balls.again();
+        assert_eq!((balls.left(), balls.owed), (MOST, 800));
+        balls.waiting.clear();
+        balls.again();
+        assert_eq!((balls.left(), balls.owed), (800, 0));
+        balls.waiting.clear();
+        balls.again();
+        assert!(balls.idle());
     }
 
     #[test]

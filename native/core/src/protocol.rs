@@ -15,7 +15,8 @@ pub const FAILED: &str = "failed";
 
 /// An action Tokio asked for. `amount` is 0 for actions that take none. The rest is for the game to show:
 /// `who` is the viewer who set it off and `cause` what they did, `name` the action's name in the
-/// streamer's language and `text` the same with its amount.
+/// streamer's language and `text` the same with its amount. `waiting` is how many more of it Tokio still has, and
+/// `counts` what they are ("Balls"), for an action the game shows on one counter with others: `waiting` has theirs too.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Request {
     pub id: i64,
@@ -25,6 +26,8 @@ pub struct Request {
     pub cause: Option<String>,
     pub name: Option<String>,
     pub text: Option<String>,
+    pub waiting: i64,
+    pub counts: Option<String>,
 }
 
 /// How an action went, without its request's id.
@@ -113,7 +116,12 @@ pub fn parse(text: &str, actions: &[(&str, bool)]) -> Parsed {
         Some(Json::Str(s)) if !s.trim().is_empty() => Some(s.trim().chars().take(max).collect::<String>()),
         _ => None,
     };
-    let (who, cause, name, text) = (text("who", 50), text("cause", 60), text("name", 60), text("text", 60));
+    let (who, cause, counts) = (text("who", 50), text("cause", 60), text("counts", 30));
+    let (name, text) = (text("name", 60), text("text", 60));
+    let waiting = match get("waiting") {
+        Some(Json::Num(raw)) => integer(raw).unwrap_or(0).max(0),
+        _ => 0,
+    };
 
     let mut amount = 0;
     if takes_amount {
@@ -127,7 +135,7 @@ pub fn parse(text: &str, actions: &[(&str, bool)]) -> Parsed {
             }
         }
     }
-    Parsed::Request(Request { id, action: action.to_string(), amount, who, cause, name, text })
+    Parsed::Request(Request { id, action: action.to_string(), amount, who, cause, name, text, waiting, counts })
 }
 
 // A whole number written without a fraction or exponent, as System.Text.Json's TryGetInt64 reads it
@@ -407,6 +415,15 @@ mod tests {
         let parsed = parse(r#"{"id": 7, "action": "night", "name": "Noche", "text": " Noche 10 s"}"#, ACTIONS);
         let Parsed::Request(request) = parsed else { panic!("{parsed:?}") };
         assert_eq!((request.name.as_deref(), request.text.as_deref()), (Some("Noche"), Some("Noche 10 s")));
+    }
+
+    #[test]
+    fn reads_how_many_more_tokio_has() {
+        for (waiting, read) in [("15000", 15_000), ("-3", 0), ("1.5", 0), ("\"9\"", 0)] {
+            let json = format!(r#"{{"id": 7, "action": "rain_balls", "amount": 10, "waiting": {waiting}}}"#);
+            let Parsed::Request(request) = parse(&json, ACTIONS) else { panic!("{json}") };
+            assert_eq!(request.waiting, read);
+        }
     }
 
     #[test]

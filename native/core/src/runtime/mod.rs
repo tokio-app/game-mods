@@ -15,6 +15,11 @@ use std::any::TypeId;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 
+extern "system" {
+    fn VirtualAlloc(address: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
+    fn VirtualProtect(address: *mut c_void, size: usize, protect: u32, old: *mut u32) -> i32;
+}
+
 pub type Obj = *mut c_void;
 type Ptr = *const c_void;
 
@@ -77,7 +82,7 @@ pub unsafe fn init(backend: Backend, module: *mut c_void) -> Result<(), String> 
 }
 
 // Pointers to the runtime's metadata, which never moves or goes away
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Class(Ptr);
 #[derive(Clone, Copy)]
 pub struct Method(Ptr);
@@ -110,6 +115,15 @@ pub fn find_class(namespace: &str, name: &str) -> Result<Class, String> {
     } else {
         Ok(Class(class))
     }
+}
+
+/// One of the engine's functions that Unity's C# only passes calls on to, like
+/// "UnityEngine.Canvas::set_renderMode_Injected". It's there even when an IL2CPP build left the C# out, as it does with
+/// what its game never calls.
+pub fn engine_call(name: &str) -> Option<usize> {
+    let name = CString::new(name).ok()?;
+    let call = unsafe { rt!(engine_call(&name)) };
+    (!call.is_null()).then_some(call as usize)
 }
 
 impl Class {
@@ -215,6 +229,26 @@ impl Method {
         self.0 as *mut usize
     }
 
+    /// Where a Mono method's machine code is, to call it straight, as the game's own code does: the object first, and
+    /// a bool in a byte.
+    pub fn code(self) -> Result<usize, String> {
+        if BACKEND.get() != Some(&Backend::Mono) {
+            return Err("Only Mono compiles its methods here".into());
+        }
+        let code = unsafe { mono::method_code(self.0) };
+        if code.is_null() {
+            return Err(format!("Mono has no code for {}", self.name()));
+        }
+        Ok(code as usize)
+    }
+
+    /// Has every call of a Mono method come to `ours` for good, which takes what it takes and gives back what it does: a
+    /// struct of over 8 bytes by its address, and a bool as a whole `usize`. Gives back where the game's own can still be
+    /// called. Mono inlines a method of under 20 bytes of IL, which this wouldn't reach. On the main thread.
+    pub fn hook(self, ours: usize) -> Result<usize, String> {
+        unsafe { redirect(self.code()?, ours) }.map_err(|why| format!("{} can't be hooked: {why}", self.name()))
+    }
+
     /// The class of the method's parameter `index` (like the `List<BallSpot>` a method fills).
     pub fn param_class(self, index: u32) -> Class {
         unsafe { Class(rt!(class_from_type(rt!(method_params(self.0))[index as usize]))) }
@@ -235,6 +269,52 @@ impl Method {
             Err(format!("{class}.{name}: {}", rt!(exception_text(exception)).trim()))
         }
     }
+}
+
+/// Puts a jump to `ours` over the start of a compiled method, and gives back where the method can still be called.
+unsafe fn redirect(code: usize, ours: usize) -> Result<usize, &'static str> {
+    let start = std::slice::from_raw_parts(code as *const u8, 32);
+    let under = under_jump(start).ok_or("it starts as no Mono method did before")?;
+    // What our jump goes over, in a place of its own, and a jump on to the rest: MEM_COMMIT with MEM_RESERVE, and
+    // PAGE_EXECUTE_READWRITE, as Mono has its own
+    let theirs = VirtualAlloc(std::ptr::null_mut(), under + JUMP, 0x3000, 0x40) as *mut u8;
+    if theirs.is_null() || VirtualProtect(code as *mut c_void, JUMP, 0x40, &mut 0) == 0 {
+        return Err("Windows doesn't let it be changed");
+    }
+    theirs.copy_from(code as *const u8, under);
+    (theirs.add(under) as *mut [u8; JUMP]).write(jump(code + under));
+    (code as *mut [u8; JUMP]).write(jump(ours));
+    Ok(theirs as usize)
+}
+
+const JUMP: usize = 12;
+
+/// mov rax, to; jmp rax. No method is given anything in that register.
+fn jump(to: usize) -> [u8; JUMP] {
+    let mut jump = [0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0];
+    jump[2..10].copy_from_slice(&to.to_le_bytes());
+    jump
+}
+
+/// How many bytes the instructions take that a jump over a method's start would cut. As Mono compiles one, they make its
+/// frame and keep registers in it, which works from anywhere. None when there's any other.
+fn under_jump(code: &[u8]) -> Option<usize> {
+    let mut at = 0;
+    while at < JUMP {
+        at += match code.get(at..)? {
+            // push rbp; mov rbp, rsp
+            [0x55, ..] => 1,
+            [0x48, 0x8B, 0xEC, ..] => 3,
+            // sub rsp, by one byte or four
+            [0x48, 0x83, 0xEC, ..] => 4,
+            [0x48, 0x81, 0xEC, ..] => 7,
+            // mov [rbp + one byte or four], a register
+            [0x48 | 0x4C, 0x89, to, ..] if to & 0xC7 == 0x45 => 4,
+            [0x48 | 0x4C, 0x89, to, ..] if to & 0xC7 == 0x85 => 7,
+            _ => return None,
+        };
+    }
+    Some(at)
 }
 
 impl Field {
@@ -412,6 +492,40 @@ mod tests {
         assert_eq!(by_reference(&mut number), address);
         let mut object: Obj = address;
         assert_eq!(by_reference(&mut object), address);
+    }
+
+    #[test]
+    fn a_method_comes_to_ours_and_its_own_still_works() {
+        static THEIRS: OnceLock<usize> = OnceLock::new();
+        type Call = unsafe extern "C" fn(i32) -> i32;
+        unsafe extern "C" fn ours(number: i32) -> i32 {
+            std::mem::transmute::<usize, Call>(THEIRS.get().copied().unwrap_or_default())(number) * 10
+        }
+        // As Mono starts a method (push rbp; mov rbp, rsp; sub rsp, 0x30; mov [rbp-8], rdi), then number + 1
+        let code =
+            b"\x55\x48\x8B\xEC\x48\x83\xEC\x30\x48\x89\x7D\xF8\x8D\x41\x01\x48\x8B\x7D\xF8\x48\x8D\x65\x00\x5D\xC3";
+        unsafe {
+            let at = VirtualAlloc(std::ptr::null_mut(), 64, 0x3000, 0x40) as *mut u8;
+            at.copy_from(code.as_ptr(), code.len());
+            let method: Call = std::mem::transmute(at);
+            assert_eq!(method(4), 5);
+            let theirs = redirect(at as usize, ours as *const () as usize).unwrap();
+            _ = THEIRS.set(theirs);
+            assert_eq!(method(4), 50);
+            assert_eq!(std::mem::transmute::<usize, Call>(theirs)(4), 5);
+            // Now it starts with our jump, which can't be moved
+            assert!(redirect(at as usize, theirs).is_err());
+        }
+    }
+
+    #[test]
+    fn a_jump_never_cuts_an_instruction() {
+        // GoldDiggerHUD.DrawOverdriveShortcut's: a bigger frame, and three registers
+        let code =
+            [0x55, 0x48, 0x8B, 0xEC, 0x48, 0x81, 0xEC, 0x70, 2, 0, 0, 0x48, 0x89, 0x7D, 0xE8, 0x4C, 0x89, 0x75, 0xF0];
+        assert_eq!(under_jump(&code), Some(15));
+        // cmp ecx, 1 isn't part of making a frame
+        assert_eq!(under_jump(&[0x55, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x20, 0x83, 0xF9, 1, 0x75, 9, 0x90]), None);
     }
 
     #[test]

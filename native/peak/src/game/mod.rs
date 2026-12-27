@@ -5,18 +5,16 @@
 //! sends to the rest of the lobby by itself. What's in the world (creatures, weather) is everyone's.
 
 mod body;
+mod hud;
 mod items;
 mod status;
 mod timed;
 mod world;
 
-use std::cell::RefCell;
-use std::ptr::null_mut;
-use std::time::{Duration, Instant};
 use tokio_mod_core::connection::connected;
 use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, not_in_game, Done, Reply, Request, NOT_IN_GAME, UNKNOWN_ACTION};
-use tokio_mod_core::runtime::{class, field, list_items, method, string, unbox, unbox_bool, Field, Obj};
+use tokio_mod_core::runtime::{field, list_items, method, unbox, unbox_bool, Field, Obj};
 use tokio_mod_core::unity::{self, Vec3};
 
 /// Each action id, and whether it takes an amount. The tables' own follow (`catalog`).
@@ -78,10 +76,7 @@ pub fn catalog() -> Vec<(&'static str, bool)> {
 pub fn run(request: &Request, _: Obj) -> Reply {
     match dispatch(request) {
         Ok(()) => {
-            static FAILED: Once = Once::new();
-            if let Err(e) = notice(request) {
-                FAILED.log(&format!("Notices: {e}"));
-            }
+            tokio_mod_core::hud::say(request);
             Reply::Done
         }
         Err(reply) => reply,
@@ -100,8 +95,8 @@ fn dispatch(request: &Request) -> Done {
     if let Some(&(_, kind)) = status::STATUSES.iter().find(|(action, _)| *action == id) {
         return status::add(&me, kind, amount);
     }
-    if let Some(&(_, kind)) = status::AFFLICTIONS.iter().find(|(action, _)| *action == id) {
-        return status::afflict(&me, kind, amount as f32);
+    if let Some(&(action, kind)) = status::AFFLICTIONS.iter().find(|(action, _)| *action == id) {
+        return status::afflict(&me, action, kind, amount as f32);
     }
     if let Some(&(_, item)) = items::GIFTS.iter().find(|(action, _)| *action == id) {
         return items::give(&me, item);
@@ -154,6 +149,7 @@ pub fn tick(_: Obj) {
     static TIMED: Once = Once::new();
     static STORM: Once = Once::new();
     static LAST_MINUTE: Once = Once::new();
+    static HUD: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
@@ -165,6 +161,9 @@ pub fn tick(_: Obj) {
         if let Err(e) = body::last_minute(&me) {
             LAST_MINUTE.log(&format!("The last minute: {e}"));
         }
+    }
+    if let Err(e) = hud::tick() {
+        HUD.log(&format!("The screen: {e}"));
     }
 }
 
@@ -255,46 +254,10 @@ fn awake(me: &Me) -> Done {
     if unbox_bool(method!("", "Character", "get_warping", 0)?.call(me.character, &mut [])?)? {
         return Err(busy("The player is being warped."));
     }
-    if unbox::<f32>(method!("UnityEngine", "Time", "get_timeScale", 0)?.call(null_mut(), &mut [])?)? <= 0.0 {
+    if unity::paused()? {
         return Err(busy("The game is paused."));
     }
     Ok(())
-}
-
-// The same line again this soon is a gift's streak, and lines closer than the other would fill the log
-const SAME_NOTICE: Duration = Duration::from_secs(3);
-const NEXT_NOTICE: Duration = Duration::from_millis(300);
-
-/// Who set it off and with what ("Ana: Rose"), in the game's own message log, where it says who
-/// joined. Only the streamer sees it.
-fn notice(request: &Request) -> Result<(), String> {
-    thread_local! {
-        static LAST: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
-    }
-    let Some(who) = &request.who else { return Ok(()) };
-    let line = notice_line(who, request.cause.as_deref());
-    let now = Instant::now();
-    let shown = LAST.with_borrow(|last| {
-        last.as_ref().is_some_and(|(text, at)| now - *at < if *text == line { SAME_NOTICE } else { NEXT_NOTICE })
-    });
-    if shown {
-        return Ok(());
-    }
-    let log = unity::find_any(class!("", "PlayerConnectionLog")?)?;
-    if unity::alive(log) {
-        method!("", "PlayerConnectionLog", "AddMessage", 1)?.call(log, &mut [string(&line)])?;
-        LAST.set(Some((line, now)));
-    }
-    Ok(())
-}
-
-// The log takes TextMeshPro's tags, which a viewer's name mustn't be able to write
-fn notice_line(who: &str, cause: Option<&str>) -> String {
-    let plain = |s: &str| s.replace(['<', '>'], "");
-    match cause {
-        Some(cause) => format!("{}: {}", plain(who), plain(cause)),
-        None => plain(who),
-    }
 }
 
 #[cfg(test)]
@@ -308,12 +271,5 @@ mod tests {
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), count);
-    }
-
-    #[test]
-    fn a_viewers_name_cant_write_tags() {
-        assert_eq!(notice_line("Ana", Some("Rose")), "Ana: Rose");
-        assert_eq!(notice_line("<size=900>Ana", Some("<b>Rose</b>")), "size=900Ana: bRose/b");
-        assert_eq!(notice_line("Ana", None), "Ana");
     }
 }

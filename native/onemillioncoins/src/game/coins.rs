@@ -7,6 +7,7 @@ use super::Scene;
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::thread::LocalKey;
+use tokio_mod_core::notice::{self, Left};
 use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
 use tokio_mod_core::runtime::{
     arg, array_get, array_items, array_len, class, field, method, string, unbox, unbox_bool, Class, Field, Method, Obj,
@@ -91,7 +92,15 @@ pub fn to_bank(scene: &Scene, coins: i32) -> Done {
         return Err(not_now("No coins are left in the pile."));
     }
     TO_BANK.with_borrow_mut(|coming| coming.add(scene.progress as usize, coins));
+    notice::taken("coins", coins.into());
     Ok(())
+}
+
+/// How many coins are still on their way to the bank, and out of it.
+pub fn running() -> [(&'static str, Left); 2] {
+    let back = BACK.with_borrow(|back| back.iter().map(|b| i64::from(b.coins)).sum());
+    let bank = TO_BANK.with_borrow(|coming| i64::from(coming.left));
+    [("coins", Left::Count(bank)), ("coins_back", Left::Count(back))]
 }
 
 /// From the pile into the bag, until it's full. A gift isn't spent on the last few coins of room: it
@@ -332,6 +341,7 @@ pub fn back_to_pile(scene: &Scene, coins: i32) -> Done {
     let at = pile::landing(scene)?;
     let lands = f64::from(unity::time()? + throw(scene, coins, at)?);
     BACK.with_borrow_mut(|back| back.push(Back { vault, coins, at, lands }));
+    notice::taken("coins_back", coins.into());
     Ok(())
 }
 
@@ -497,6 +507,34 @@ pub fn robbery(scene: &Scene, coins: i32) -> Done {
     if coins <= 0 {
         return Err(empty_bank());
     }
+    spill(scene, coins)?;
+    bank.set(scene.progress, there - coins);
+    refresh(scene)?;
+    Ok(impact(scene)?)
+}
+
+/// Bursts the vacuum grenade the player threw, if there's one: its coins are on the floor. The game has it fill up again
+/// until a bag takes all of them at once, which a small one never does.
+pub fn burst(scene: &Scene) -> Result<(), String> {
+    let thrown = field!("GoldDigger", "GameProgressManager", "<TrapDeployed>k__BackingField")?;
+    if thrown.get::<u8>(scene.progress) == 0 {
+        return Ok(());
+    }
+    let held = field!("GoldDigger", "GameProgressManager", "<TrapCoins>k__BackingField")?;
+    let coins: i32 = held.get(scene.progress);
+    if coins > 0 {
+        spill(scene, coins)?;
+    }
+    held.set(scene.progress, 0i32);
+    thrown.set(scene.progress, 0u8);
+    // Or the next one thrown would come right back
+    field!("GoldDigger", "ToolController", "_trapReturning")?.set(scene.tools, 0u8);
+    refresh(scene)?;
+    impact(scene)
+}
+
+/// Puts coins on the floor around the player, as the game's own spilled gold.
+fn spill(scene: &Scene, coins: i32) -> Result<(), String> {
     let spills: Obj = field!("GoldDigger", "GameProgressManager", "_spills")?.get(scene.progress);
     let list = Class::of(spills);
     let (add, items) = (list.method("Add", 1, &[])?, list.field("_items")?.get::<Obj>(spills));
@@ -514,9 +552,7 @@ pub fn robbery(scene: &Scene, coins: i32) -> Done {
             add.call(spills, &mut [arg(&mut spill)])?;
         }
     }
-    bank.set(scene.progress, there - coins);
-    refresh(scene)?;
-    Ok(impact(scene)?)
+    Ok(())
 }
 
 /// The coins split into so many piles, or fewer when there aren't enough coins.
