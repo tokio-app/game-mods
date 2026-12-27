@@ -16,7 +16,7 @@ Read the diff before writing anything: `git diff` for uncommitted work, `git dif
 ## Where it goes
 
 - **This repo:**
-  - The root `README.md`: the games, the install and the connection, short. A native mod's README: its actions, their game calls, how to test it locally, and "Checked in the game". The Minecraft README: its install, commands and what Tokio's steps do in the world.
+  - The root `README.md`: the games, the install and the connection, short. A native mod's README: when it answers what, its actions (id, amount, what it does), and "Checked in the game", never the game calls, which the code has. The Minecraft README: its install, commands and what Tokio's steps do in the world.
   - `PROTOCOL.md` or `minecraft/PROTOCOL.md` when what crosses the socket changes.
   - `AGENTS.md` for what crosses areas, `.claude/rules/<topic>.md` for one area (keep its `paths` right; a new area gets its own rule), and `.claude/skills/<name>/SKILL.md` when a procedure changed.
   - `THIRD_PARTY_NOTICES.md` (or the Minecraft mod's) when what a mod holds or links against changes.

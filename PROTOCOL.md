@@ -1,6 +1,6 @@
 # Protocol `tokio.mod.v1`
 
-How a native mod and Tokio talk (the Minecraft mod speaks Tokio's Java protocol, in `minecraft/PROTOCOL.md`). Tokio is the server and the game a client. Tokio's side is its mod games socket (`MODS_PORT`, `MOD_PROTOCOL` and `MOD_ACTIONS` in `tokio-app/tokio`), and its docs mirror this file. Change both sides together. `native/playrooms` implements the mod's side (`protocol.rs`, `connection.rs`).
+How a native mod and Tokio talk (the Minecraft mod speaks Tokio's Java protocol, in `minecraft/PROTOCOL.md`). Tokio is the server and the game a client. Tokio's side is its mod games socket (`MODS_PORT`, `MOD_PROTOCOL` and `MOD_ACTIONS` in `tokio-app/tokio`), and its docs mirror this file. Change both sides together. `native/core` is the mod's side (`protocol.rs`, `connection.rs`).
 
 ## Connecting
 
@@ -13,7 +13,7 @@ How a native mod and Tokio talk (the Minecraft mod speaks Tokio's Java protocol,
   - 400 when `tokio.mod.v1` isn't offered.
 - While not connected, the mod tries again every 5 s. It logs a failure only when it differs from the last one.
 - One socket per game. A new one replaces the old, which Tokio closes with 4000 "Another copy of the game connected to Tokio.". Turning the game off closes it with 1001 "<Game> was turned off in Tokio.". The mod logs the close code and reason.
-- After a 4000 the mod stops trying until the game restarts; otherwise two copies would take the socket from each other every 5 s.
+- After a 4000 the mod stops trying until the game restarts, or two copies would take the socket from each other every 5 s.
 
 ## Messages
 
@@ -77,7 +77,7 @@ One reply per request, in any order:
 
 Tokio treats a code it doesn't know as `failed`. `detail` is English, for logs only: Tokio doesn't show it to the user.
 
-Tokio sends a step answered `busy` again every second, with a new `id`, until the mod takes it. The action's later runs wait for it, and other actions don't. A pause in Tokio drops it.
+Tokio sends a step answered `busy` again every second, with a new `id`, until the mod takes it or Tokio is paused. The action's later runs wait for it, and other actions don't. Every other code is final.
 
 ## Timing
 

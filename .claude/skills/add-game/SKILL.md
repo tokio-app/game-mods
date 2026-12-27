@@ -15,14 +15,24 @@ description: "Add a Unity or Godot game to Tokio end to end: check it can load t
 
 ## 2. Find what to call
 
-Use the dumper (AGENTS.md, Finding a game's types). Look for the session or service that reaches the game's state, a MonoBehaviour whose Update runs where actions should, and the game's own cheats or Twitch integration, which often hold the calls an action needs. Try each call in the game before building on it. Never commit what the dumper writes.
+Look for the session or service that reaches the game's state, a MonoBehaviour whose Update runs where actions should, and the game's own cheats or Twitch integration, which often hold the calls an action needs. Try each call in the game before building on it. Never commit what the dumper writes.
+
+- **Mono:** the game's assemblies, in `<Game>_Data/Managed`, are plain .NET with their IL. The dumper reads them as they are:
+
+  ```sh
+  dotnet run --project tools/dump-types -- "<GameDir>\BallPicker_Data\Managed\GolfYard.dll" > dumps/types.txt   # every type
+  dotnet run --project tools/dump-types -- "<GameDir>\BepInEx\interop\Assembly-CSharp.dll" ScreenFade        # members of matching types
+  ```
+
+- **IL2CPP:** a test copy of the game's mod lists its classes at the first tick through the C API (`il2cpp_image_get_class`, `il2cpp_class_get_methods`, `il2cpp_class_get_fields`), with constants and parameter names too. Or install BepInEx in the game on your PC only: its first start writes wrappers to `BepInEx\interop\*.dll`, which the dumper reads, private members included (`NativeMethodInfoPtr_Kill_Private_Static_Void_0`). Neither has method bodies, so what a method does is a guess until tried in the game.
+- **Godot:** a test copy of its mod runs pieces of GDScript in the running game: `get_children()`, and `get_script_method_list()`, `get_script_property_list()` and `get_script_constant_map()` of a node's script.
 
 ## 3. The crate
 
 - Copy `native/ballpicker` (Mono), `native/playrooms` (IL2CPP) or `native/drinktheocean` (Godot) to `native/<game>`: package `tokio-<game>`, lib `tokio_<game>`, version 0.1.0; add it to the workspace's `members`.
 - Its `main!`: in a Godot game first `godot:` with that extension's entry point (its `.gdextension` file or the DLL's exports name it), then the id (one lowercase word, stable for good: Tokio's URLs and the socket's path use it), the name, the stem `Tokio<Game>` (its ini, log and User-Agent), the exe, the catalog, `start` (its tick source), `run` and `tick`.
 - Its tick source: a MonoBehaviour's Update swapped (IL2CPP, as Playrooms) or `unity::call_each_frame` (Mono, as Ball Picker). Godot calls the mod by itself. If it ticks on menus too, `run` answers `not_in_game` outside play itself.
-- Its README: what it is, how to test it locally, how it loads, each action's game call, and "Checked in the game". Add the game to the root README's table, `release.yml`'s tag patterns and the `release` skill.
+- Its README, like the others': what it is, when it answers what, its actions, and "Checked in the game". Its first line is `# Tokio for <Game>`, the release's title. Add the game to the root README's table, `release.yml`'s tag patterns and the `release` skill.
 - A rule `.claude/rules/<game>.md` with its `paths`, and a line for it in AGENTS.md's Topic rules.
 
 ## 4. Its first actions
@@ -35,7 +45,7 @@ Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as t
 
 ## 6. The website and the release
 
-- The website gets the game's own page in English and Spanish, like the other games' ("The games' pages" in its `AGENTS.md` lists what a new one takes).
+- The website gets the game's own page in English and Spanish, like the other games' (its `.claude/rules/games-pages.md` lists what a new one takes).
 - The first release only when the user asks (the `release` skill). Tokio's install and update find it in the catalog from then on.
 
 ## Done when

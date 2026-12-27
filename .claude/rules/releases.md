@@ -26,6 +26,6 @@ paths:
 
 ## Notes and CI
 
-- `scripts/release-notes.sh <game> [tag]` lists the commits under the game's folders since its previous tag (a native mod's include `native/core/`, which goes into every DLL), without merges and `chore(release)` commits. One whose scope is another game's folder is left out too: that game's work often touches the core, and its features would show in every mod's notes. The release's title is the first heading of the notes, from the game's README for a native mod.
+- `scripts/release-notes.sh <game> [tag]` lists the commits under the game's folders since its previous tag, `native/core/` included for a native mod, since it goes into every DLL. One whose scope is another game's folder is left out: that game's work often touches the core, and its features would show in every mod's notes. The release's title is a native mod's README's first heading.
 - CI runs per folder, so a change to one mod doesn't build the other: `native.yml` on `native/**`, `minecraft.yml` on `minecraft/**`. A workflow's `paths` include its own file.
 - The Gradle steps use the MIT cache (`cache-provider: basic`): the default one is a proprietary component with its own terms.

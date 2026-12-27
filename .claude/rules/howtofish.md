@@ -5,13 +5,13 @@ paths:
 
 # How to Fish
 
-How to Fish (Steam 4001890, `How to Fish.exe`; Unity 6000.4 on Mono, FishNet for up to four players). Its code is in `How to Fish_Data/Managed/Assembly-CSharp.dll`, all of it in the global namespace (`field!("", "Player", …)`). `native/howtofish/README.md` has each action's game call and what was checked in the game.
+How to Fish (Steam 4001890, `How to Fish.exe`; Unity 6000.4 on Mono, FishNet for up to four players). Its code is in `How to Fish_Data/Managed/Assembly-CSharp.dll`, all of it in the global namespace (`field!("", "Player", …)`). `native/howtofish/README.md` has its actions and what was checked in the game.
 
 ## What's decided
 
 - A lent thing the player drops stays where it falls, and lending it again only adds seconds: "if the player drop it, that is on them, no returns" (the user's call). Its loan goes on, and ends with the thing.
-- What viewers give, lend and send is the game's own thing, so it counts for the journal and the achievements.
-- No amount has a cap (the user's standing call for every game). Tokio lets 100 million through, so nothing is made ahead of time: `fish_rain` waits at 80 lying around, and `world.rs` at 40 alive (`MOST`), each action's wave in its turn, but not dynamite. Of the ones it sent, the last 40 to die stay: the game never clears a dead creature until the island goes, and each is a networked body with bones.
+- What viewers give, lend and send is the game's own thing, so that it counts as the player's.
+- No amount has a cap (the user's standing call for every game). Tokio lets 100 million through, so nothing is made ahead of time: `fish.rs` and `world.rs` each hold the rest back at their `MOST`, but not dynamite. `world.rs` also clears its oldest dead: the game never does until the island goes, and each is a networked body with bones.
 - Bosses drop from 10 m up where the player looks: the fish among them swim, and nobody saw one that came up in the water.
 
 ## How the game works

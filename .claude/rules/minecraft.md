@@ -9,98 +9,68 @@ paths:
 
 # The Minecraft mod
 
-A Fabric mod for Minecraft: Java Edition (the version in `gradle.properties`, today 26.3) that connects the world the player opens to Tokio. Tokio's Games page runs Minecraft commands when LIVE events fire, and this mod is how they reach Java Edition. Bedrock Edition connects to Tokio by itself; Java can't take outside commands without a mod.
+`README.md` has what each command, hazard and morph does for the player; the classes' comments have their numbers.
 
-- **Single-player only:** worlds the player opens, and LAN worlds they host. `fabric.mod.json` says `"environment": "client"`, so the mod never loads on a dedicated server. The code runs in the integrated server.
-- **Connecting:** the world's host types `/tokio connect [address]` (default `localhost:37892`), as Bedrock's `/connect`. There is no auto-connect or retry.
-- **Commands:** they run as the host player, at their position, with gamemaster permission (level 2), so no cheats are needed. Their feedback goes back to Tokio, not to chat.
 - `PROTOCOL.md` is the contract with Tokio. Change it, and Tokio's `MinecraftConnection` and its `.claude/rules/minecraft-connection.md`, together.
-- Keep the README's commands in step with Tokio's Games page (`MINECRAFT_CONNECT_COMMANDS` in `../tokio`).
+- Keep the README's `/tokio connect` in step with `MINECRAFT_CONNECT_COMMANDS` in `../tokio`.
+- `TokioClient` gets frames on the JDK's HTTP client threads. Only the server thread may touch the world: `Commands.run` hops to it (`MinecraftServer.execute`) and completes there.
+- `/tokio` is only for the singleplayer owner: a LAN guest could point the host's world at their own socket and run commands with the host's permission. The hazards and morphs also need gamemaster permission, which Tokio's commands have, so a world without cheats can't use them as free TNT.
 
-## Architecture
+## Only the host
 
-- **Threads:**
-  - `TokioClient` gets frames on the JDK's HTTP client threads.
-  - `Commands.run` hops to the server thread (`MinecraftServer.execute`), the only place that touches the world, and completes there.
-  - Answers go out one at a time: the JDK's WebSocket refuses a send while another is pending.
-- **The world:**
-  - The connection belongs to the world. Closing it disconnects.
-  - `/tokio` is only for the singleplayer owner, so a LAN guest can't point the host's world at their own socket and run commands with the host's permission.
-- **Only the host** (`game/Host.java`, the user's call): what Tokio's commands make, and the hazards, reach the world's host alone. Another player in a LAN world isn't targeted, hurt or pushed by them, and never gets the hazards. What they leave in the shared world is everyone's: broken blocks, fire, lava, traps, anvils, the mobs themselves.
-  - `Host.isOther(entity)`: a player other than the singleplayer owner. False in a world without an owner, as in game tests, so nothing changes there.
-  - `Host.tokios(entity)`: tagged (`Spawned`), or its owner is (`TraceableEntity`): an arrow a Tokio skeleton shot, fangs a Tokio evoker cast, a Tokio ghast's fireball. An explosion is Tokio's when its direct or indirect source is, or it's one of the mod's own (`Host.blast`, around `Hazard.blast`).
-  - `Host.spares` is what the mixins ask: another player is spared by anything of Tokio's, and the owner by what a morph's attack made (tagged, with an owner), as their own attacks never hurt them.
-  - `ServerExplosionMixin` skips the spared in Tokio's blasts (`ignoreExplosion`): no damage, no push. `ServerLevelMixin` sends the mod's own blasts' particles, sound and push to the host alone.
-  - `LightningBoltMixin` (`thunderHit`), `EvokerFangsMixin` (`dealDamageTo`) and `ProjectileMixin` (`canHitEntity`, which every projectile's own override calls) spare other players from Tokio's.
-  - A splash potion and a cloud reach what's around them, not what they hit, so `ThrownSplashPotionMixin` and `AreaEffectCloudMixin` skip the spared (`isAffectedByPotions`). `DragonFireballMixin` tags a tagged fireball's breath; a Tokio dragon's breath is Tokio's through its owner.
-  - Targets: see Mobs Tokio spawns.
-- **Hazards** (`/tokio meteor [count]`, `/tokio laser [super [duper]]`):
-  - Each is a `Hazard`, a block display that runs itself in `tick()` on the server, aimed at its host. Only the host's client gets it (`broadcastToPlayer`), and its particles and sounds go to the host alone (`Hazard.particles`, `Hazard.sound`). It's all vanilla still: don't add registry content (entities, blocks, particles), or a vanilla client couldn't join.
-  - Its particles follow the host's Particles setting (`Host.particlesShown`, from the client information the server keeps): all, about two in three on Decreased as the game drops its own, none on Minimal. They're sent with `overrideLimiter`, so a meteor's trail shows from 512 blocks, and the client then draws every one it gets.
-  - `shouldBeSaved()` is false, so a world closed or a chunk unloaded midway keeps no stray meteor or beam.
-  - They aim at the ground or water under the player (`Hazard.groundUnder`), so one sent while they fly still lands on the ground. On the ground, that's their feet.
-  - Clients with the mod draw a laser's beams, the block displays named `Laser.BEAM`, as beacon beams: `LaserRenderer` (the `client` entrypoint registers it) replaces the block display renderer and draws every other display as the game does. It also slides bright pulses down the beams and draws the thin aim beam wider. Glass plates for rings and an impact disc were tried and dropped: up close they read as floating panes.
-  - Their blasts break blocks and start fires like TNT, or only hurt while `tnt_explodes` is off. They hurt and push the host alone (Only the host).
-  - They need gamemaster permission on top of being the host. Tokio's commands have it; a world without cheats can't use them as free TNT.
-  - A super laser brings the night to its host's screen through `Night`, which never changes the world's clock: other players, mob spawning and the time the world saves keep the world's hour.
-    - It sends the host alone the overworld's clock, `Night.ahead()` ticks ahead (`ClientboundSetTimePacket`), and their client runs it on from there. It runs to midnight when the first super laser starts and on to the world's own hour after the last one ends, on `END_SERVER_TICK`: a whole day or so ahead, then the world's clock itself, so the days count the same.
-    - A respawn, a trip to another dimension or a clock someone changed sends the host the world's clock, so the night goes again every second while it holds.
-    - Each super laser holds the night every tick it ticks (`Night.hold`), not by counting lasers in and out: one left behind outside the area the world simulates (the player respawned or flew far) stops ticking without ending, and a count kept it night for good, so later super lasers brought none.
-  - A super laser lights the spot with light blocks up along the beam, never at the spot (they'd stop the blasts), and takes them away when it goes. It then bores a tunnel 64 blocks on along the beam, since blasts barely dent stone: it removes what breaks without drops, but what holds items drops it, and it stops at the world's bottom. A super duper laser first burns down along the beam through all the ground over the player (`cover`), so its timeline starts later. Its lightning is the host's alone too: a client draws a bolt's flash and plays its thunder itself. `SERVER_STOPPING` ends the super lasers before the world saves, so it keeps none of their light.
-- **Morphs** (`/tokio morph <mob> [seconds]`, `/tokio unmorph`, `game/Morph.java`):
-  - The look is a Fabric data attachment, `Morph.LOOK` (`tokio:morph`, the mob's `EntityType`), synced to every client with the mod and never saved. `Tokio.onInitialize` touches it first: a client reports the synced attachments it knows as it joins, before anything else loads `Morph`. Vanilla clients report none, so LAN guests without the mod still join, and see a player.
-  - The stats come from a mob of that kind that's made but never added to the world (`Morph.instance`, one per kind per side). Slimes and magma cubes are size 4, sulfur cubes 2, and the horses whose health the game rolls at spawn get 22. They're transient modifiers with the id `tokio:morph`, so nothing is saved:
-    - the mob's value replaces the player's, for each stat the mob has;
-    - speed is the mob's walking push (speed² ÷ 0.98), kept between 0.05 and 0.15; `aquatic` mobs get half a walk, flyers the player's own;
-    - reach and `camera_distance` grow by height ÷ 1.8;
-    - health keeps its share, both ways.
-  - Flyers fly at once (`mayfly` and `flying`).
-    - Creative flight lands a client that's on the ground, so a jump's push goes to the client first.
-    - They fly at creative's speed. Ghasts, happy ghasts and blazes fly at half of it; phantoms, vexes and the dragon at one and a half.
-    - That speed is saved with the player, so `Morph.joined` puts back one a crash left.
-    - One that ends a morph in the air gets 10 seconds of Slow Falling.
-  - The dragon breaks what its body flies into, as `EnderDragon.checkWalls` does for the real one.
-    - It reaches one block around its body.
-    - It skips `#dragon_immune` and `#dragon_transparent`, and breaks nothing while `mobGriefing` is off.
-    - It leaves the ground under it unless it flies down; otherwise it would sink through the world.
-  - Chickens and fireproof mobs get hidden effects (no icon) that last 3 seconds and are renewed, so a crash can't leave one behind. Mobs that breathe underwater give `oxygen_bonus`. `Morph.tick` ports `Mob.isSunBurnTick` and `burnUndead`, the water sensitivity and `WaterAnimal.handleAirSupply` to the player, and plays the mob's idle sounds at its own rhythm.
-  - The mixins work on both sides: the host's client and its integrated server share the JVM and the synced look.
-    - `AvatarMixin` gives a morphed player the mob's dimensions. Players move on their own client, so the size must hold there too.
-    - The game never nudges a growing player out of blocks, so `Morph` does: with the game's own search for room (`fudgePositionAfterSizeChange`) up to 4×4, where the game stops for mobs too. Past that, the search merges every block shape around and held the world for minutes on a dragon beside terrain, so a bigger mob rises until it fits, at most its own height.
-    - `LivingEntityMixin` lets spiders climb.
-    - `PlayerMixin` swaps the hurt, death and step sounds. The steps are played by the server's mob, for everyone, the player included.
-    - `client/FirstPersonHandsAndItemsRendererMixin` hides the bare arm; held items still show.
-    - `EntityInvoker` and `LivingEntityInvoker` reach the mob's protected sound methods.
-  - `MorphLooks` (a `client` entrypoint) draws them. On Fabric's `LevelExtractionEvents.END_EXTRACTION`, it swaps each morphed player's `AvatarRenderState` for one extracted from a client-only copy of the mob.
-    - The copy stands where the player does, holds their items, and takes their animation from the avatar state.
-    - Its own tick runs each client tick, once it's moved to the player. So its wings flap, the dragon growls and turns by the flight history it records, and the Warden's heart beats.
-    - An exception while extracting crashes the game, so a kind that throws is logged once and drawn as a player from then on. A kind whose tick throws is logged once and kept still.
-    - Don't hook `EntityRenderDispatcher.extractEntity` itself: the local player's own state must stay an `AvatarRenderState`.
-  - A morph ends on `/tokio unmorph`, when its seconds are up, and on `SERVER_STOPPING`, before the world saves.
-  - It outlives death and leaving the End (the user's call). While the player is dead, `Morph.tick` moves its end on each tick, and keeps it once the body goes 20 ticks in (`RemovalReason.KILLED`). `AFTER_RESPAWN` (`Morph.respawned`) puts it on the new player with the time it had left, and the waiting ones after it.
-  - **Waiting** (the user's call): while a timed morph runs, `Morph.start` lines new ones up (`WAITING`), and `Morph.tick` starts the next as the time is up, with its own seconds. A morph without seconds gives way at once to one that comes, so a waiting one is skipped when another waits behind it. Whatever ends the morph otherwise drops the line. `/tokio morph` answers a waiting one with its place (`Chat.waitsFor`).
-  - **Attacks** (`game/Attacks.java`; a key, not left-click, the user's call): the attack key, R by default, uses the morph's mob attack where the player looks, at the mob's own pace. The README's table has each mob's.
-    - `client/AttackKey` (a `client` entrypoint) registers the key, **Mob attack** in its own **Tokio** category (`lang/en_us.json`, English only), and sends `AttackPayload(held)` when that changes: the key down, the player a mob with an attack (`Attacks.of`), no screen open. It lets go as the level changes, since another dimension keeps the server's player. `Tokio.onInitialize` registers the payload, and its handler runs on the server thread.
-    - `Attacks.tick`, from `Morph.tick`, starts the mob's `Attack` while the key is held and its cooldown is over: its windup, its shots `gap` ticks apart, then its cooldown. A morph that starts or ends calls it off.
-    - `Attacks.WINDUP` (`tokio:windup`, synced, never saved) holds what the attack is aimed at, its id or 0, from the start of a windup or burst to the last shot. `MorphLooks` draws it on the player's copy as the mob shows its own: the ghast's open mouth, the blaze burning, the creeper swelling, the Warden's boom (entity event 62, once per windup on its copy), the evoker's raised arms (spell id 2: its spells' enum is protected), the guardians' beam to that id, the breeze's `SHOOTING` pose. `client/BlazeInvoker`, `GuardianInvoker` and `SpellcasterIllagerAccessor` reach what's private. The copies stay silent; the server plays the sounds.
-    - The Warden's boom and the evoker's fangs go after what the player aimed at as they pressed the key (`Attack.start`), as the mobs go after their target, wherever it goes. The other shots aim where the player looks as they fire.
-    - `Shots` has the projectiles and `Strikes` the rest (the Warden's sonic boom, the evoker's fangs, the guardians' beams, the creeper's blast), with the game's own numbers, sounds and spots: the wither's three heads, the ghast's 4 blocks ahead. `Hits` adds what each mob's `doHurtTarget` adds to the player's melee hits (`AFTER_DAMAGE`): Wither, Poison, Hunger, a toss, a throw, the mob's attack sound.
-    - Their sounds are played by the mob's instance where the player stands (`Strikes.mob`) or at the player, for everyone: a player's own `playSound` skips the player.
-    - The player owns what they fire, so kills are theirs. Arrows and tridents can't be picked up. No vexes: they'd attack their summoner. A blaze's fireballs start fires whatever `mobGriefing` says, as the game's do for a player; the blasts follow it.
-    - They never hurt a player. `Attacks.own` tags what they make `tokio`, so `Host.spares` spares other players and the shooter. `Attacks.aimed`, the mob in the crosshair, never picks a player, and the creeper's blast has an `ExplosionDamageCalculator` that spares every player.
-- **Mobs Tokio spawns** (`game/Spawned.java`):
-  - `CommandRunner` runs each command inside `Spawned.during`. `ServerLevelMixin` tells it of every entity `ServerLevel.addEntity` takes meanwhile, passengers included. Entities loaded with their chunk don't go through it, so they're never Tokio's. Fabric's `ENTITY_LOAD` fires for those too, and the game test server loads the mixins but never runs `Tokio.onInitialize`.
-  - After the command, each entity still in the world gets the scoreboard tag `tokio` (`Spawned.TAG`), saved with it, so it still holds after the world reopens.
-  - `MobMixin` cancels `Mob.burnUndead` for tagged mobs, so they never burn in daylight and their helmets aren't worn down. Not fire resistance: fire and lava still burn them.
-  - **Grace** (`Spawned.GRACE_TICKS`, 20 ticks, 1 second, the user's call after trying 2): a tagged mob that young goes after no one, as it appears at the host's feet and a crowd's first hits could kill at once. `MobMixin` makes `Mob.canAttack` false and `WardenMixin` `canTargetEntity`, so it has no target, and a creeper with none doesn't swell. Slimes, magma cubes and sulfur cubes hurt by touch with no target, so `AbstractCubeMobMixin` cancels their `dealDamage` too. The age is `tickCount`, which isn't saved: a mob loaded with its chunk gets a new grace.
-  - Hostile means the game's `Enemy` marker: every `Monster` (endermen, zombified piglins, piglins and the Warden included), slimes, magma cubes, ghasts, phantoms, hoglins, shulkers and the dragon. They target the host (`setTarget`) once their grace is over: `Spawned.during` keeps each with its host (`waiting`, weak keys), and `MobMixin` calls `Spawned.ticked` after each mob's tick. A target set in the grace would be lost, as `setTarget` keeps only what `canAttack` allows.
-    - `NeutralMob` monsters (endermen, zombified piglins) also get the host as their anger target, and the timer, or their AI drops the target.
-    - Brain-driven ones (piglins, brutes, hoglins, zoglins, the Breeze, the Creaking) get the `ATTACK_TARGET` and `ANGRY_AT` memories; a brain without a memory skips it. `ANGRY_AT` has no expiry, so piglins stay on the host in gold.
-    - The Warden gets anger at the host as a hit gives (`increaseAngerAt`), then `setAttackTarget`.
-    - `SpiderAttackGoalMixin` keeps tagged spiders attacking in daylight, where the game drops the target about 1 tick in 100.
-    - The dragon's phases ignore its target, so it flies as it would.
-  - Wolves, bees, iron golems, llamas, polar bears, goats and other neutral mobs aren't `Enemy`, so they're left alone.
-  - No tagged mob ever goes after a player but the host. `MobMixin` makes `Mob.canAttack` false for other players, and every target goes through it: the goals' searches (`TargetingConditions`), the brains' sensors, and `setTarget` and `getTarget` (`asValidTarget`), brains' targets included. `WardenMixin` does the same for the Warden's anger (`canTargetEntity`), which picks its own.
-- **Text for the player:**
-  - Chat lines are short, plain sentences: "Connected to Tokio.", "Disconnected from Tokio. Another game connected to Tokio."
-  - No prefixes like `[Tokio]`, no colors beyond the game's own for errors.
+What Tokio's commands make, and the hazards, reach the world's host alone (the user's call): no other player in a LAN world is targeted, hurt or pushed by them, or gets the hazards. What they leave (broken blocks, fire, lava, traps, anvils, the mobs themselves) is everyone's.
+
+- `Host.tokios`: an entity is Tokio's when it's tagged (`Spawned`) or its owner is (`TraceableEntity`: a Tokio skeleton's arrow). An explosion is when its direct or indirect source is, or it's one of the mod's own (`Host.blast`).
+- `Host.isOther` is false in a world without an owner, as in game tests, so nothing changes there.
+- The mixins ask `Host.spares`: another player is spared by anything of Tokio's, and the owner by what their own morph's attack made (tagged, with an owner).
+- Each way to hurt has its own mixin: blasts (`ServerExplosionMixin` the damage and push, `ServerLevelMixin` the mod's own particles, sound and push), lightning, evoker fangs, and projectiles (`canHitEntity`, which every projectile's own override calls). Splash potions and clouds have theirs, as they reach what's around them, not what they hit.
+- `DragonFireballMixin` tags a tagged fireball's breath. A Tokio dragon's breath is Tokio's through its owner.
+- Not covered: an evoker's vexes, which spawn after the command, untagged, and a ravager's roar.
+
+## Hazards
+
+- Each `Hazard` is a block display that runs itself in `tick()` on the server. Everything in it is vanilla: don't add registry content (entities, blocks, particles), or a vanilla client couldn't join.
+- Only the host's client gets it. Send its particles and sounds through `Hazard.particles` and `Hazard.sound`: they go to the host alone, and the particles follow the host's Particles setting here (`Host.particlesShown`), since `overrideLimiter`, which shows a trail from 512 blocks, makes the client draw every one it gets.
+- `LaserRenderer` draws the block displays named `Laser.BEAM` as beacon beams, and every other as the game does. Glass plates for rings and an impact disc were tried and dropped: up close they read as floating panes.
+- **A super laser's night** (`Night`) is only on its host's screen. Never change the world's clock: other players, mob spawning and the save go by it.
+  - Each super laser holds the night every tick it ticks (`Night.hold`). Don't count lasers in and out: one left outside the area the world simulates stops ticking without ending, and a count kept it night for good.
+- What must not be saved goes on `SERVER_STOPPING`, before the world saves: a super laser's light blocks, and the morphs.
+
+## Morphs
+
+- `Morph.LOOK` and `Attacks.WINDUP` are Fabric attachments, synced and never saved. `Tokio.onInitialize` touches each first: a client reports the synced attachments it knows as it joins. Vanilla clients report none, so LAN guests without the mod still join, and see a player.
+- The stats, size and sounds come from `Morph.instance`, a mob made but never added to the world, one per kind per side.
+- Nothing is saved, so a crash can't leave a morph behind: the stats are transient modifiers, and the hidden effects last 3 seconds and are renewed. The flying speed is the exception, saved with the player, so `Morph.joined` puts it back.
+- `Morph` ports `Mob.isSunBurnTick`, `Mob.burnUndead`, `WaterAnimal.handleAirSupply` and `EnderDragon.checkWalls` to the player.
+- The mixins work on both sides, as the host's client and its integrated server share the JVM and the synced look. The size must hold on both: players move on their own client.
+- The game never nudges a growing player out of blocks, so `Morph.resize` does. The game's own search for room (`fudgePositionAfterSizeChange`) is only for up to 4×4: past that it held the world for minutes on a dragon beside terrain, so a bigger mob rises until it fits.
+- Sounds are played by the mob's instance where the player stands (`Strikes.mob`) or at the player, for everyone: a player's own `playSound` skips the player.
+- `MorphLooks` swaps each morphed player's extracted state for one from a client-only copy of the mob, on `LevelExtractionEvents.END_EXTRACTION`. Don't hook `EntityRenderDispatcher.extractEntity` itself: the local player's own state must stay an `AvatarRenderState`.
+- An exception while extracting crashes the game, so a kind that throws is logged once and drawn as a player from then on. One whose tick throws is kept still.
+- A morph outlives death and leaving the End (the user's call). Its time stands still while the player is dead, and `AFTER_RESPAWN` puts it, and the waiting ones, on the new player. The dead body leaves the world 20 ticks in (`RemovalReason.KILLED`), which isn't the player leaving.
+- **Waiting** (the user's call): while a timed morph runs, new ones line up and start in turn, each with its own seconds. One without seconds gives way at once to the next. Whatever else ends the morph drops the line.
+
+### Attacks
+
+- They're on a key, R by default, not left-click (the user's call). Its texts are only in `lang/en_us.json`.
+- `Shots` has the projectiles, `Strikes` the rest and `Hits` what each mob's `doHurtTarget` adds to a melee hit, all with the game's own numbers, sounds and spots.
+- `WINDUP` holds the id of what the attack is aimed at, or 0, from the start of a windup or burst to the last shot. `MorphLooks.charge` draws it on the player's copy, which stays silent: the server plays the sounds.
+- The Warden's boom and the evoker's fangs go after what the player aimed at as they pressed the key, wherever it goes, as the mobs go after their target. The other shots aim where the player looks as they fire.
+- They never hurt a player. `Attacks.own` tags what they make, before it's added, so `Host.spares` spares the other players and the shooter; `Attacks.aimed` never picks a player; the creeper's blast spares them all.
+- The player owns what they fire, so kills are theirs. No vexes: they'd attack their summoner. A blaze's fireballs start fires whatever `mob_griefing` says, as the game's do for a player; the blasts follow it.
+
+## Mobs Tokio spawns
+
+- `CommandRunner` runs each command inside `Spawned.during`, and `ServerLevelMixin` tells it of every entity `ServerLevel.addEntity` takes meanwhile, passengers included. Not Fabric's `ENTITY_LOAD`: it also fires for entities loaded with their chunk.
+- Each gets the scoreboard tag `tokio` (`Spawned.TAG`), saved with it, so all this still holds after the world reopens.
+- `MobMixin` cancels `Mob.burnUndead` for tagged mobs, which also keeps their helmets from wearing down. Not fire resistance: fire and lava must still burn them.
+- **Grace** (`Spawned.GRACE_TICKS`, 1 second, the user's call after trying 2): a tagged mob that young goes after no one, as it appears at the host's feet and a crowd's first hits could kill at once.
+  - `Mob.canAttack` is false, so it has no target, and a creeper with none doesn't swell. Slimes, magma cubes and sulfur cubes hurt by touch with no target, so `AbstractCubeMobMixin` stops that.
+  - The age is `tickCount`, which isn't saved: a mob loaded with its chunk gets a new grace.
+- **Hostile** means the game's `Enemy` marker, so endermen, zombified piglins and piglins too; wolves, bees, iron golems and other neutral mobs are left alone. Hostile ones target the host once their grace is over, not before: `setTarget` keeps only what `canAttack` allows. Some need more than `setTarget` (`Spawned.attack`):
+  - `NeutralMob` monsters (endermen, zombified piglins) drop a target they aren't angry at.
+  - Brain-driven ones (piglins, brutes, hoglins, zoglins, the Breeze, the Creaking) need the `ATTACK_TARGET` and `ANGRY_AT` memories. `ANGRY_AT` has no expiry, so piglins stay on a host in gold.
+  - The Warden needs the anger a hit gives, then `setAttackTarget`: anger alone would make it roar first.
+  - Spiders drop their target in daylight about 1 tick in 100, so `SpiderAttackGoalMixin` keeps them at it.
+  - The dragon's phases ignore its target, so it flies as it would.
+- No tagged mob ever goes after a player but the host: every target goes through `Mob.canAttack`, the goals', the brains' and `setTarget`'s. The Warden's anger picks its own, so `WardenMixin` does the same in `canTargetEntity`.

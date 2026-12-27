@@ -1,102 +1,99 @@
 # Tokio for Quadrillion Carrots
 
-`version.dll`, a native DLL for [Quadrillion Carrots](https://store.steampowered.com/app/5152560/) (TryMyGames; Unity 6000.6, IL2CPP, x64), built from this folder on the shared core (`native/core`). Game id `quadrillioncarrots`: it connects to `ws://<address>:37893/quadrillioncarrots` with the User-Agent `TokioQuadrillionCarrots/<version>`. Its config is `TokioQuadrillionCarrots.ini` and its log `TokioQuadrillionCarrots.log`, both next to `Quadrillion_Carrots.exe`.
+`version.dll`, a mod for [Quadrillion Carrots](https://store.steampowered.com/app/5152560/) (TryMyGames; Unity 6000.6, IL2CPP). Its game id is `quadrillioncarrots`. For streaming with it, see [its page on Tokio's website](https://tokio.ialfaro.com/docs/features/games/quadrillion-carrots/); to install it, the [root README](../../README.md#install).
 
-**Testing it locally:** `cargo build --release` in `native/` builds `native/target/release/tokio_quadrillioncarrots.dll` (the release ships it renamed). With the game closed, copy it next to `Quadrillion_Carrots.exe` as `version.dll`. The game has one save and gifts change it: copy `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game` first.
-
-It gets into the game as Playrooms' does, through IL2CPP (`native/playrooms/README.md`), and works from five methods Unity calls on every frame: the event system's `Update`, menus included; the player's, once it has read the input; the tool selector's and each tool's; and Cinemachine's `LateUpdate`, once the camera is placed.
-
-## What happens to the carrots
-
-- **`carrots` go to the nearest selling point**, which pays for them and counts them for the field. The ones around the player go first, then the loose ones up to 100 metres away, on top of the rocks too, then the field's own. What's still missing is made up with new ones, so a gift always arrives in full. The field stops counting at its total, and is finished then, with its reward.
-- **`carrot_rain` drops new carrots all over the field**, and **`carrot_burst` throws them out around the player**, to be picked up. A big rain lasts 20 seconds, and one of over 40,000 carrots longer: some 2,000 a second is the most. They stay on the ground, and in the save, until somebody picks them up. The ones that fall into the selling point are sold.
-- **`burst_bag` throws the bag's carrots around the player**, to be picked up again.
-
-None of them has a cap.
-
-## What viewers give and take
-
-It lasts until the save is loaded again, and nothing of it is saved: the player has what they bought then. What's given for some seconds ends by itself, and sent again it lasts longer.
-
-- **The tools:** `_on` and `_off` until the save is loaded again, `_lend` and `_take` for some seconds. The tool bar shows what the player has. A vacuum that viewers hand over pulls planted carrots too, twice as hard as the player's hands: the game's own only takes loose ones, whatever its upgrades. A beacon that's taken away leaves the field, and its robots go back to work.
-- **The bag's room:** `bag_up` and `bag_down` until the save is loaded again, `big_bag` and `tiny_bag` for some seconds. One carrot fits at least, and what's over its size stays in it.
-- **Robots:** new ones, made by the game's own function, next to the player: a plucker, which pulls carrots, a collector, which packs loose ones into boxes, and a carrier, which sells them, in turn. They aren't the broken ones the player can repair, and don't count in the player's statistics.
-- **A lent robot** is always a collector, and brings its own work: two new carrots for each of its seconds, up to 1,000, burst out around the player. It sells what it carries as it leaves. With nothing to collect, the game has a collector stand there for 15 seconds and then park.
-
-## What shows on the screen
-
-- **What just happened** is a message in the game's own list: who, with what and what it did ("Ana (Rose): Blackout 10 s"). Up to six at once, the newest on top, for five seconds each.
-- **The carrots still to pick up** are one number at the top, bigger, that looks like the game's own for the coins: "7,131 Carrots". It has the ones of every rain and burst: still to fall, lying around and waiting in Tokio. It goes down when the player or a robot picks one up, and when one is sold. A lent robot's own carrots aren't in it, nor the ones out of the bag. It moves down while the game shows its tutorial or a boss's health there, and hides behind a menu. It starts from nothing when a save is loaded, though the carrots are still on the ground.
-- **What still runs** has a line in the game's own list of bonuses, on the right: its name, the seconds it has left and a clock that empties ("Blackout 7 s"). There's one for each timed effect, each tool lent or taken for a while, and the lent robots, until the last one leaves. `carrots` has one with how many are still to be sold ("Carrots to the sell point 1,234 / 1,500").
-- The names are Tokio's, in the streamer's language. The game's font has no emoji and no Arabic, Thai or Hindi letters: the message leaves those out of a viewer's name, and starts with the gift when nothing's left of it.
+The game has one save, and gifts change it. Before you test, close the game and copy `%USERPROFILE%\AppData\LocalLow\OWN IT SOLUTIONS\Quadrillion Carrots\Game`.
 
 ## When it answers what
 
 - `not_in_game`: the main menu, and while a save loads.
-- `busy`, which Tokio sends again every second: the game is paused, a menu is open or a scene is playing; `fill_bag` with a bag that's more than half full, or `burst_bag` with an empty one; a creature or a robot with no room around the player; `air_strike` under a roof.
-- `not_now`: what this save can't do yet or here, like carrots without a selling point, a tool the player has already or doesn't have, or another tool when they only have their hands.
+- `busy`: the game is paused, a menu is open or a scene is playing; `fill_bag` with a bag more than half full, or `burst_bag` with an empty one; a creature or a robot with no room around the player; `air_strike` under a roof.
+- `not_now`: what this save can't do yet or here, like `carrots` without a selling point, a tool the player has already or doesn't have, or `random_tool` with only their hands.
 
-The game goes on in the background, so Tokio's Test works while the streamer is in Tokio.
+The game goes on in the background, so Tokio's **Test** works while you're in Tokio.
 
 ## Actions
 
 Seconds add to the same effect still running. Effects on the same thing multiply: `slow_walk` with `reverse_controls` is slow and backwards.
 
-| Action                                                                                                                    | Amount  | What it does                                                                                                                                                                                               | Game call                                              |
-| ------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `carrots`                                                                                                                 | carrots | To the selling point                                                                                                                                                                                       | The carrots' `Interact`, the `SellPoint`'s own sale    |
-| `carrot_rain`                                                                                                             | carrots | New ones fall all over the field                                                                                                                                                                           | The carrots' own drop                                  |
-| `carrot_burst`                                                                                                            | carrots | New ones burst out around the player                                                                                                                                                                       | What an exploding carrot does to what a player carries |
-| `fill_bag`                                                                                                                |         | Fills the bag from the field, and with new ones for what it can't give                                                                                                                                     | `Interact`, `Inventory.Carrots`                        |
-| `burst_bag`                                                                                                               |         | The bag bursts                                                                                                                                                                                             | What an exploding carrot does to what a player carries |
-| `bag_up`, `bag_down`                                                                                                      | carrots | Room for so many more in the bag, or fewer                                                                                                                                                                 | `Inventory.Carrots`' `Max`                             |
-| `big_bag`, `tiny_bag`                                                                                                     | seconds | Five times the room, or a tenth of it                                                                                                                                                                      | The same                                               |
-| `robots`                                                                                                                  | count   | So many robots, half a second apart                                                                                                                                                                        | The world's own spawn, `Robot.Purchase`                |
-| `robot_lend`                                                                                                              | seconds | One robot, with carrots to pack                                                                                                                                                                            | The same, and `carrot_burst`'s                         |
-| `exploding_carrot`                                                                                                        | count   | The game's own wake up nearby and run after the player until they blow up, 10 at a time                                                                                                                    | The world's own spawn                                  |
-| `mandrake`                                                                                                                |         | One wakes up nearby, screams in the player's face and runs around until it hides. Caught, it counts like the game's others                                                                                 | The world's own spawn, `MandragoraScreamer.Play`       |
-| `air_strike`                                                                                                              | count   | A plane bombs the ground the player stands on: the bombs throw them, and carrots out of the ground. More come 0.8 seconds apart                                                                            | `AirStrikeRun`                                         |
-| `fork_on`, `rake_on`, `vacuum_on`, `grenades_on`, `boomerang_on`, `air_strike_on`, `beacon_on`                            |         | Hands the tool to the player, into their hands                                                                                                                                                             | `Tool._isUnlocked`, only while the game looks at it    |
-| `fork_off`, `rake_off`, `vacuum_off`, `grenades_off`, `boomerang_off`, `air_strike_off`, `beacon_off`                     |         | Takes it away                                                                                                                                                                                              | The same                                               |
-| `fork_lend`, `rake_lend`, `vacuum_lend`, `grenades_lend`, `boomerang_lend`, `air_strike_lend`, `beacon_lend`              | seconds | Hands it over for a while                                                                                                                                                                                  | The same                                               |
-| `fork_take`, `rake_take`, `vacuum_take`, `grenades_take`, `boomerang_take`, `air_strike_take`, `beacon_take`              | seconds | Takes it away for a while                                                                                                                                                                                  | The same                                               |
-| `random_tool`                                                                                                             |         | Another of the player's tools in hand, or their bare hands                                                                                                                                                 | The `ToolSelector`                                     |
-| `bare_hands`                                                                                                              | seconds | Every tool leaves the bar, and the one in hand comes back at the end                                                                                                                                       | The same                                               |
-| `tool_jam`                                                                                                                | seconds | No tool works, the hands neither                                                                                                                                                                           | `Behaviour.enabled` of each `Tool`                     |
-| `give_coins`, `steal_coins`                                                                                               | coins   | So many more or fewer of the player's coins                                                                                                                                                                | `Inventory.Coins`                                      |
-| `cash`                                                                                                                    | percent | So much more of the player's coins                                                                                                                                                                         | The same                                               |
-| `robbery`                                                                                                                 | percent | So much of the player's coins gone                                                                                                                                                                         | The same                                               |
-| `launch`                                                                                                                  |         | Throws the player up                                                                                                                                                                                       | ECM2's `Character.LaunchCharacter`                     |
-| `push`                                                                                                                    |         | Shoves the player to a random side                                                                                                                                                                         | The same                                               |
-| `bonk`                                                                                                                    |         | The game's own rake, stepped on                                                                                                                                                                            | `RakeTrapBonkV3.Bonk`                                  |
-| `spin`                                                                                                                    |         | Turns the player around once. More add their turns                                                                                                                                                         | `PlayerCharacter._yaw`                                 |
-| `teleport`                                                                                                                |         | Somewhere else in the field                                                                                                                                                                                | `PlayerCharacter.Teleport`                             |
-| `to_start`                                                                                                                |         | Back to where the player started from                                                                                                                                                                      | The same                                               |
-| `fast_walk`, `slow_walk`, `reverse_controls`, `reverse_look`, `freeze`, `high_jump`, `low_gravity`, `slippery`, `jumping` | seconds | 2.5 times the speed, 40% of it, every way the other way, the look too, no walking or jumping, five times as high, a fifth of the gravity with jumps three times as high, ice underfoot, can't stop jumping | The player's own numbers, and their input              |
-| `upside_down`, `dizzy`, `earthquake`                                                                                      | seconds | Turns the view over, sways it, shakes it                                                                                                                                                                   | The camera, turned once Cinemachine has placed it      |
-| `tunnel_vision`                                                                                                           | seconds | Narrows the view to 35%                                                                                                                                                                                    | `Camera.fieldOfView`                                   |
-| `blackout`                                                                                                                | seconds | Black fog: nothing shows a few metres away                                                                                                                                                                 | The game's own `EnvironmentLighting`                   |
+### Carrots and coins
+
+| Action                      | Amount  | What it does                                                |
+| --------------------------- | ------- | ----------------------------------------------------------- |
+| `carrots`                   | carrots | To the nearest selling point, which pays for them           |
+| `carrot_rain`               | carrots | New ones fall all over the field                            |
+| `carrot_burst`              | carrots | New ones burst out around the player                        |
+| `fill_bag`                  |         | From the field, with new ones for what it can't give        |
+| `burst_bag`                 |         | The bag's carrots land around the player                    |
+| `bag_up`, `bag_down`        | carrots | Room for so many more, or fewer, until a save is loaded     |
+| `big_bag`, `tiny_bag`       | seconds | Five times the room, or a tenth of it                       |
+| `give_coins`, `steal_coins` | coins   | So many more, or fewer                                      |
+| `cash`, `robbery`           | percent | So much more of the player's coins, or so much of them gone |
+
+- `carrots` takes the ones around the player first, then the loose ones up to 100 metres away, then the field's own. New ones make up what's missing, so a gift always arrives in full. Carrots have no cap.
+- New carrots count for the field too. It stops counting at its total, and is finished then, with its reward.
+- A big rain lasts 20 seconds, and one of over 40,000 carrots longer: some 2,000 a second is the most.
+- Carrots from a rain or a burst stay on the ground, and in the save, until somebody picks them up. The ones that fall into the selling point are sold.
+- The bag always has room for one carrot, and what's over its size stays in it.
+
+### Tools and robots
+
+| Action                       | Amount  | What it does                                                    |
+| ---------------------------- | ------- | --------------------------------------------------------------- |
+| `<tool>_on`                  |         | Puts the tool in the player's hands, until a save is loaded     |
+| `<tool>_off`                 |         | Takes it away until then                                        |
+| `<tool>_lend`, `<tool>_take` | seconds | The same, for a while                                           |
+| `random_tool`                |         | Another of the player's tools in hand, or their bare hands      |
+| `bare_hands`                 | seconds | Every tool leaves the bar, and the one in hand comes back after |
+| `tool_jam`                   | seconds | No tool works, nor do the hands                                 |
+| `robots`                     | count   | So many robots, half a second apart, until a save is loaded     |
+| `robot_lend`                 | seconds | One more robot, with carrots to pack                            |
+
+- `<tool>` is `fork`, `rake`, `vacuum`, `grenades`, `boomerang`, `air_strike` or `beacon`.
+- Nothing of this is saved: once a save is loaded, the player has what they bought.
+- A vacuum from viewers pulls planted carrots too, twice as hard as the player's hands. The game's own only takes loose ones.
+- A beacon that's taken away leaves the field, and its robots go back to work.
+- `robots` brings in turn a plucker, which pulls carrots, a collector, which packs loose ones into boxes, and a carrier, which sells them. They're new ones, not the broken ones the player can repair, and don't count in the player's statistics.
+- A lent robot is a collector. It brings two new carrots for each of its seconds, up to 1,000, and sells what it carries as it leaves.
+
+### Creatures, the player and the view
+
+| Action                               | Amount  | What it does                                                                                                 |
+| ------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------ |
+| `exploding_carrot`                   | count   | They wake up nearby and run after the player until they blow up, 10 at a time                                |
+| `mandrake`                           |         | Wakes up nearby, screams in the player's face and runs until it hides. Caught, it counts like the game's own |
+| `air_strike`                         | count   | Planes bomb the ground the player stands on, 0.8 seconds apart                                               |
+| `launch`, `push`                     |         | Throws the player up, or to a random side                                                                    |
+| `bonk`                               |         | The game's own rake, stepped on                                                                              |
+| `spin`                               |         | One turn around. More add their turns                                                                        |
+| `teleport`, `to_start`               |         | Somewhere else in the field, or back to where the player started                                             |
+| `fast_walk`, `slow_walk`             | seconds | 2.5 times the speed, or 40% of it                                                                            |
+| `reverse_controls`, `reverse_look`   | seconds | The player walks, or looks, the other way                                                                    |
+| `freeze`                             | seconds | No walking or jumping                                                                                        |
+| `high_jump`                          | seconds | Five times as high                                                                                           |
+| `low_gravity`                        | seconds | A fifth of the gravity, with jumps three times as high                                                       |
+| `slippery`, `jumping`                | seconds | Ice underfoot; can't stop jumping                                                                            |
+| `upside_down`, `dizzy`, `earthquake` | seconds | Turns the view over, sways it, shakes it                                                                     |
+| `tunnel_vision`                      | seconds | Narrows the view to 35%                                                                                      |
+| `blackout`                           | seconds | Black fog: nothing shows a few metres away                                                                   |
+
+## On the screen
+
+- **What just happened** goes in the game's own list of messages: "Ana (Rose): Blackout 10 s". Up to six at once, five seconds each. The game's font has no emoji and no Arabic, Thai or Hindi letters, so a viewer's name loses those.
+- **What still runs** has a line in the game's own list of bonuses, with its seconds and a clock that empties. `carrots` has one with how many are still to be sold.
+- **The carrots still to pick up** are one number at the top, like the game's own for the coins: "7,131 Carrots". It counts every rain and burst, what waits in Tokio included, but not a lent robot's carrots or the bag's. It moves down while the game shows its tutorial or a boss's health there, and starts from nothing when a save is loaded.
 
 ## Checked in the game
 
-Checked on 2026-12-24 and 2026-12-25 on Quadrillion Carrots 3.5, in a save at the start of the game, with the player saying what they saw:
+From 2026-12-24, on Quadrillion Carrots 3.5, to 2026-12-27, in a save at the start of the game, with a stand-in for Tokio and with the real one:
 
-- Every action ran, most within 6 ms, and `Player.log` has no exception. After the timed ones each number was the game's own again.
-- 30,000 carrots to the selling point paid 7,500 coins, to the carrot, in 13 seconds, and 7,574 left on the ground, rocks included, were gone in 5. 1,000 sent to a field with 5 left finished it.
-- A rain of 5,000 took 25 seconds. The game ran at 31 frames a second before it, at 17 with 5,500 carrots lying around the player and at 12 with 30,000, on a PC without a graphics card.
-- Three robots packed and sold boxes by themselves, and two of them worked around the beacon the player placed. One that was lent for 25 seconds had 14 carrots after 10 and 26 after 17, and sold them as it left. Loose carrots that came back with a loaded save it didn't touch.
-- Ten events in the same frame all ran. The six newest messages showed, and each timed one had its line, which left when it ended. The longest message Tokio can send still fits on one line.
-- Each tool worked in the player's hands, showed in the bar, and was gone after a load, with nothing bought in the save. The beacon let go of the robots tied to it. What viewers gave for some seconds, or took, ended by itself.
-- Exploding carrots and mandrakes, one of them caught, left nothing in the save after the game's next autosave.
+- Every action ran, with no exception in `Player.log`. After the timed ones, each number was the game's own again.
+- 30,000 carrots to the selling point paid to the carrot, and 1,000 sent to a field with 5 left finished it.
+- Frames per second on a PC without a graphics card: 31 before a rain, 17 with 5,500 carrots around the player, 12 with 30,000. The mod takes 0.3 ms of a frame with 34,000 on the ground.
+- The robots packed and sold by themselves, and worked around the player's beacon. A lent one sold its carrots as it left.
+- Each tool worked in the player's hands and was gone after a load, with nothing bought in the save. Exploding carrots and mandrakes left nothing in it either.
+- The counter was right to the carrot through rains, bursts, sales, air strikes and a pause.
+- Ten events in the same frame all ran, and the longest message Tokio can send fits on one line.
+- `carrots` stopped on a pause and when its action was turned off, and a rain when Tokio closed.
 
-Checked on 2026-12-26 with the real Tokio and this DLL, no longer a test copy: 14 actions, `carrots` that stopped on a pause and when the action was turned off, by the player's coins, and a `carrot_rain` that stopped when Tokio closed. The new carrots a gift is made up with are sold in one go, so a `stop` comes too late for them.
-
-Checked on 2026-12-27, with Tokio's stand-in and the player:
-
-- The counter was right to the carrot against what the game holds: through a rain, a burst, 645 carrots into the vacuum, 500 sold, a lent robot, three air strikes and a pause. The mod takes 0.3 ms of a frame with 34,000 carrots on the ground.
-- It hid behind the upgrades and the pause menu, and moved under a boss's bar and the tutorial, both shown for the test.
-- Five tools lent at once stayed on the tool bar after a menu. The game takes them off it each time one closes.
-- The pitchfork, the rake, the grenade launcher and the boomerang pulled planted carrots, and so did the lent vacuum, a patch in a second and a half. The game's own number for it was back after each frame.
-- Three lends of 20 seconds were one line of 60.
-
-Not checked: a controller, the later zones, robots the player repaired, and a plucker that came first.
+**Not checked:** a controller, the later zones, robots the player repaired, and a plucker that came first.
