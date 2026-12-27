@@ -94,8 +94,8 @@ struct Message {
     solid: Pin,
     came: Instant,
     goes: Instant,
-    // Its place, its size and how solid it is, as last drawn
-    drawn: Option<(usize, f32, f32)>,
+    // How far from the top, its size and how solid it is, as last drawn
+    drawn: Option<(f32, f32, f32)>,
 }
 
 struct Row {
@@ -532,10 +532,11 @@ fn draw_messages(look: &Look, messages: &mut Vec<Message>) -> Result<(), String>
     for (i, message) in messages.iter_mut().enumerate() {
         let going = now.saturating_duration_since(message.goes).as_secs_f32() / GOES.as_secs_f32();
         let (size, solid) = (grown(now.duration_since(message.came)), 1.0 - going);
-        let was = message.drawn.replace((i, size, solid));
+        let place = look.top + i as f32 * (TALL + APART);
+        let was = message.drawn.replace((place, size, solid));
         let rect = unity::transform(message.paper.get())?;
-        if was.is_none_or(|was| was.0 != i) {
-            let mut at = [0.0, -(look.top + i as f32 * (TALL + APART))];
+        if was.is_none_or(|was| was.0 != place) {
+            let mut at = [0.0, -place];
             method!("UnityEngine", "RectTransform", "set_anchoredPosition", 1)?.call(rect, &mut [arg(&mut at)])?;
         }
         if was.is_none_or(|was| was.1 != size) {

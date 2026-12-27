@@ -275,17 +275,27 @@ pub fn linecast(mut a: Vec3, mut b: Vec3) -> Result<Option<Vec3>, String> {
 
 /// Where a ray hits something within `max` metres.
 pub fn raycast(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
-    cast(origin, direction, max, USE_GLOBAL)
+    cast(origin, direction, max, DEFAULT_LAYERS, USE_GLOBAL)
 }
 
 /// Where a ray hits something solid within `max` metres: it goes through trigger zones.
 pub fn raycast_solid(origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
-    cast(origin, direction, max, IGNORE_TRIGGERS)
+    cast(origin, direction, max, DEFAULT_LAYERS, IGNORE_TRIGGERS)
 }
 
-fn cast(mut origin: Vec3, mut direction: Vec3, mut max: f32, mut triggers: i32) -> Result<Option<Vec3>, String> {
+/// Where a ray hits something solid of some layers only, like the ground.
+pub fn raycast_on(layers: i32, origin: Vec3, direction: Vec3, max: f32) -> Result<Option<Vec3>, String> {
+    cast(origin, direction, max, layers, IGNORE_TRIGGERS)
+}
+
+fn cast(
+    mut origin: Vec3,
+    mut direction: Vec3,
+    mut max: f32,
+    mut layers: i32,
+    mut triggers: i32,
+) -> Result<Option<Vec3>, String> {
     let mut hit = Hit { point: Vec3::default(), rest: [0; 13] };
-    let mut layers = DEFAULT_LAYERS;
     let m = method!(
         "UnityEngine",
         "Physics",
