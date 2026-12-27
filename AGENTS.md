@@ -5,7 +5,7 @@
 Tokio's game mods: they connect games without a way in of their own to Tokio, the Electron app at `../tokio` (`tokio-app/tokio`). Tokio's **Games** page runs a game's actions when LIVE events fire, and the game's mod runs them in the game.
 
 - **Minecraft: Java Edition** (`minecraft/`): a client-only Fabric mod in Java, for single-player and LAN worlds the player hosts. The host types `/tokio connect [address]`, and the mod runs Tokio's commands in the integrated server. It speaks Tokio's Java protocol, `tokio.java.v1` on port 37892 (`minecraft/PROTOCOL.md`). It moved here from `tokio-app/minecraft-mod`, which keeps its releases up to 0.2.3.
-- **The native mods** (`native/`): for Unity games, Playrooms, Shred a Billion and Quadrillion Carrots (IL2CPP), Ball Picker, PEAK and One Million Coins (Mono), and for one made with Godot, Drink the Ocean. Each is one native DLL written in Rust, and Drink the Ocean's carries a script in GDScript. Players drop it next to the game's exe as `version.dll`, and nothing else. It connects to Tokio by itself when the game starts and retries every 5 s; Tokio listens only while the game is on in its Games page. They speak `tokio.mod.v1` on port 37893 (`PROTOCOL.md`). Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history.
+- **The native mods** (`native/`): for Unity games, Playrooms, Shred a Billion and Quadrillion Carrots (IL2CPP), Ball Picker, PEAK, One Million Coins and How to Fish (Mono), and for one made with Godot, Drink the Ocean. Each is one native DLL written in Rust, and Drink the Ocean's carries a script in GDScript. Players drop it next to the game's exe as `version.dll`, and nothing else. It connects to Tokio by itself when the game starts and retries every 5 s; Tokio listens only while the game is on in its Games page. They speak `tokio.mod.v1` on port 37893 (`PROTOCOL.md`). Playrooms' replaced a BepInEx 6 plugin in C#, which is in the git history.
 - **Releases:** each game's mod is released on its own, tagged `<game>-v<version>`. Every release also carries `mods.json`, the catalog Tokio fetches to install and update the mods itself.
 - Repository `tokio-app/game-mods`, MIT.
 
@@ -64,6 +64,7 @@ native/               the Cargo workspace for the native mods
   onemillioncoins/    One Million Coins' DLL, the same shape
   shredabillion/      Shred a Billion's DLL, the same shape
   quadrillioncarrots/ Quadrillion Carrots' DLL, the same shape
+  howtofish/          How to Fish's DLL, the same shape
   drinktheocean/      Drink the Ocean's DLL: src/game.rs (its actions) and src/mod.gd (what they do)
 PROTOCOL.md           tokio.mod.v1, the native mods' contract with Tokio
 scripts/              release-notes.sh, catalog.sh
@@ -90,6 +91,7 @@ Notes for one area live in `.claude/rules/`. Claude Code loads each one when it 
 - `onemillioncoins.md`: One Million Coins, a Mono game: how its coins must add up, its leaderboards, and its traps
 - `shredabillion.md`: Shred a Billion, an IL2CPP game: its services, its money, its leaderboard and its traps
 - `quadrillioncarrots.md`: Quadrillion Carrots, an obfuscated IL2CPP game: how its methods are found, its anti-cheat, its carrots, tools and save, and its traps
+- `howtofish.md`: How to Fish, a Mono game for up to four: what the host's game decides, its things, creatures and bosses, and its traps
 - `drinktheocean.md`: Drink the Ocean, a Godot game: what a script may never do in it, its shrinking bay, its kraken, its save, and its traps
 - `minecraft.md`: the Minecraft mod: threads, the world, only the host, hazards, morphs and their attacks, the mobs Tokio spawns
 - `minecraft-tests.md`: the Minecraft mod's unit, server and client game tests
@@ -117,7 +119,7 @@ When a procedure changes, update its skill with it.
 
 The game loads the DLL as `version.dll` from its folder. In a Unity game the DLL points UnityPlayer's import of `GetProcAddress` at its own, so it can wrap the runtime's start (`il2cpp_init`, or `mono_jit_init_version`), then runs everything on the game's main thread: once a frame, `frame()` takes the requests the socket's thread queued, runs each with the game's `run` and queues its reply, then runs the game's `tick`. Only the main thread ever calls the game's runtime. In a Godot game it takes the place of one of the engine's extensions, which calls it once a frame, and its `run` calls a script it put into the game. The details are in `native.md`.
 
-- A game crate is its `main!` (id, name, file stem, exe, catalog, `start`, `run`, `tick`, `stop`) and its actions. `start` hooks the game's per-frame tick source: Playrooms swaps `DayTimeService.Update`'s code pointer, which ticks only during a shift; Shred a Billion its Steam driver's and Quadrillion Carrots the event system's, which tick on every frame; Ball Picker, PEAK and One Million Coins have Unity call it before each render (`unity::call_each_frame`), so it ticks on every frame, menus included.
+- A game crate is its `main!` (id, name, file stem, exe, catalog, `start`, `run`, `tick`, `stop`) and its actions. `start` hooks the game's per-frame tick source: Playrooms swaps `DayTimeService.Update`'s code pointer, which ticks only during a shift; Shred a Billion its Steam driver's and Quadrillion Carrots the event system's, which tick on every frame; Ball Picker, PEAK, One Million Coins and How to Fish have Unity call it before each render (`unity::call_each_frame`), so it ticks on every frame, menus included.
 - An action ends `ok`, or with a code: `busy` when the game will take it soon (Tokio sends it again every second until it does), `not_now` when it can't here, `not_in_game`, `failed`. Answer `busy` only for what clears by itself.
 - In a Unity game each action reaches the game through the runtime API, looking up each class, method and field by name the first time. A missing one answers `failed` with its name, and the rest keep working. A Godot game's script checks all it uses once, and with something missing every action answers `failed`: calling what isn't there would crash the game.
 - Each DLL carries the marker `TokioMod/<game>/<version>`, which Tokio reads to tell its installed version from another mod's `version.dll`.
@@ -128,7 +130,7 @@ A client-only Fabric mod: its code runs in the integrated server of the world th
 
 ### Finding a game's types
 
-- **Mono games** (Ball Picker, PEAK, One Million Coins): the game's own assemblies, in `<Game>_Data/Managed`, are plain .NET. The dumper reads them as they are.
+- **Mono games** (Ball Picker, PEAK, One Million Coins, How to Fish): the game's own assemblies, in `<Game>_Data/Managed`, are plain .NET. The dumper reads them as they are.
 - **IL2CPP games** (Playrooms): install BepInEx in the game on your PC only, and start it once. Its first start generates `BepInEx\interop\*.dll`, wrappers for the game's code, which the dumper reads. The mods don't use BepInEx.
 - Without BepInEx (Shred a Billion, Quadrillion Carrots): a test copy of the game's own mod lists its classes at the first tick through IL2CPP's C API (`il2cpp_image_get_class`, `il2cpp_class_get_methods`, `il2cpp_class_get_fields`), with constants and parameter names too.
 - **Godot games** (Drink the Ocean): a test copy of its mod that runs pieces of GDScript in the running game. Godot tells about itself: `get_children()`, and `get_script_method_list()`, `get_script_property_list()` and `get_script_constant_map()` of a node's script.

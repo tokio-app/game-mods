@@ -86,7 +86,7 @@ pub unsafe fn init(backend: Backend, module: *mut c_void) -> Result<(), String> 
 pub struct Class(Ptr);
 #[derive(Clone, Copy)]
 pub struct Method(Ptr);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Field(Ptr);
 unsafe impl Send for Class {}
 unsafe impl Sync for Class {}

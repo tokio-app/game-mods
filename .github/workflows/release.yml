@@ -17,6 +17,7 @@ on:
         "shredabillion-v*",
         "quadrillioncarrots-v*",
         "drinktheocean-v*",
+        "howtofish-v*",
       ]
   workflow_dispatch:
 
