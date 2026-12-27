@@ -77,7 +77,7 @@ pub unsafe fn init(backend: Backend, module: *mut c_void) -> Result<(), String> 
 }
 
 // Pointers to the runtime's metadata, which never moves or goes away
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Class(Ptr);
 #[derive(Clone, Copy)]
 pub struct Method(Ptr);

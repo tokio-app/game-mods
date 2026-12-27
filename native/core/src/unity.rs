@@ -2,9 +2,11 @@
 //! through the engine.
 
 use crate::protocol::{not_in_game, Reply};
-use crate::runtime::{arg, field, find_class, method, unbox, unbox_bool, Class, Obj, Pin};
-use std::cell::Cell;
+use crate::runtime::{arg, field, find_class, method, read_string, unbox, unbox_bool, Class, Obj, Pin};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ptr::null_mut;
+use std::time::{Duration, Instant};
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -121,10 +123,33 @@ pub fn service(class: Result<Class, String>) -> Result<Obj, Reply> {
     }
 }
 
-/// The scene's first object of a type, or null.
+// How long after a search that found nothing the next one goes
+const AGAIN: Duration = Duration::from_millis(250);
+
+/// The scene's one object of a type, or null. Unity goes through every object there is to find it, 4 ms in Playrooms, so
+/// the last one found is kept while it's there and active.
 pub fn find_any(class: Class) -> Result<Obj, String> {
-    method!("UnityEngine", "Object", "FindAnyObjectByType", 1, "System.Type")?
-        .call(null_mut(), &mut [class.type_object()])
+    thread_local! {
+        // Or when there was none
+        static FOUND: RefCell<HashMap<Class, Result<Pin, Instant>>> = RefCell::default();
+    }
+    let last = FOUND.with_borrow(|found| match found.get(&class) {
+        Some(Ok(last)) => Some(last.get()).filter(|last| alive(*last)),
+        Some(Err(none)) => (none.elapsed() < AGAIN).then_some(null_mut()),
+        None => None,
+    });
+    if let Some(last) = last {
+        if last.is_null() || is_active(game_object(last)?)? {
+            return Ok(last);
+        }
+    }
+    let found = method!("UnityEngine", "Object", "FindAnyObjectByType", 1, "System.Type")?
+        .call(null_mut(), &mut [class.type_object()])?;
+    let now = if alive(found) { Ok(Pin::new(found)) } else { Err(Instant::now()) };
+    if let Some(Ok(old)) = FOUND.with_borrow_mut(|all| all.insert(class, now)) {
+        old.free();
+    }
+    Ok(found)
 }
 
 /// Every object of a type that Unity has loaded, in scenes or not (prefabs), as a managed array.
@@ -194,6 +219,11 @@ pub fn in_scene(component: Obj) -> Result<bool, String> {
     Ok(unbox::<i32>(scene)? != 0)
 }
 
+/// Whether an object shows: it's on, and so is all it's under.
+pub fn is_active(game_object: Obj) -> Result<bool, String> {
+    unbox_bool(method!("UnityEngine", "GameObject", "get_activeInHierarchy", 0)?.call(game_object, &mut [])?)
+}
+
 pub fn set_active(game_object: Obj, mut active: bool) -> Result<(), String> {
     method!("UnityEngine", "GameObject", "SetActive", 1)?.call(game_object, &mut [arg(&mut active)])?;
     Ok(())
@@ -202,6 +232,12 @@ pub fn set_active(game_object: Obj, mut active: bool) -> Result<(), String> {
 /// Game time in seconds (Time.time), which a pause holds.
 pub fn time() -> Result<f32, String> {
     unbox(method!("UnityEngine", "Time", "get_time", 0)?.call(null_mut(), &mut [])?)
+}
+
+/// Whether the game stopped its time, as a pause does.
+pub fn paused() -> Result<bool, String> {
+    let scale: f32 = unbox(method!("UnityEngine", "Time", "get_timeScale", 0)?.call(null_mut(), &mut [])?)?;
+    Ok(scale <= 0.0)
 }
 
 /// Physics.DefaultRaycastLayers, what the shorter overloads pass.
@@ -280,6 +316,11 @@ fn cast(mut origin: Vec3, mut direction: Vec3, mut max: f32, mut triggers: i32) 
 pub fn instantiate(original: Obj, mut position: Vec3, mut rotation: Quat) -> Result<Obj, String> {
     let m = method!("UnityEngine", "Object", "Instantiate", 3, "UnityEngine.Object", "Vector3", "Quaternion")?;
     m.call(null_mut(), &mut [original, arg(&mut position), arg(&mut rotation)])
+}
+
+pub fn name(obj: Obj) -> Result<String, String> {
+    let name = method!("UnityEngine", "Object", "get_name", 0)?.call(obj, &mut [])?;
+    Ok(read_string(name).unwrap_or_default())
 }
 
 pub fn set_name(obj: Obj, name: &str) -> Result<(), String> {
