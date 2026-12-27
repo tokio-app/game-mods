@@ -4,6 +4,7 @@
 use super::Scene;
 use std::cell::Cell;
 use std::ptr::null_mut;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
 use tokio_mod_core::runtime::{arg, class, field, method, read_string, unbox, unbox_bool, Obj};
 use tokio_mod_core::unity;
@@ -126,6 +127,12 @@ pub fn jam(scene: &Scene, seconds: i32) -> Done {
         .call(scene.viewers()?, &mut [arg(&mut seconds), arg(&mut now)])?;
     JAMMED.set(now + seconds);
     Ok(())
+}
+
+/// Our jam, and the seconds it has left. The game shows its boosts' and events' own.
+pub fn running(now: f64) -> Option<(&'static str, Left)> {
+    let left = f64::from(JAMMED.get()) - now;
+    (left > 0.0).then_some(("jam", Left::Seconds(left)))
 }
 
 /// Ends our jam: the game itself only counts it in its stream runs.
