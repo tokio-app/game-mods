@@ -4,7 +4,7 @@ use super::pile::{self, Tide};
 use super::Scene;
 use std::f32::consts::TAU;
 use std::ptr::null_mut;
-use tokio_mod_core::protocol::{busy, not_now, Done, Reply};
+use tokio_mod_core::protocol::{busy, not_now, Done};
 use tokio_mod_core::runtime::{arg, field, method, unbox, unbox_bool, Obj};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
@@ -169,37 +169,4 @@ fn moved_away(scene: &Scene) -> Result<(), String> {
         method!("GoldDigger", "SalvageAutomation", "ResetTravelTracking", 0)?.call(shoes, &mut [])?;
     }
     Ok(())
-}
-
-pub const HANDS: i32 = 0;
-// ToolId's values, which the game saves
-const TOOLS: [i32; 17] = [HANDS, 1, 2, 3, 4, 10, 13, 16, 24, 26, 27, 29, 30, 32, 33, 35, 36];
-
-pub fn tool(scene: &Scene) -> Result<i32, String> {
-    Ok(field!("GoldDigger", "GameProgressManager", "<EquippedTool>k__BackingField")?.get(scene.progress))
-}
-
-pub fn select(scene: &Scene, mut tool: i32) -> Result<(), String> {
-    method!("GoldDigger", "ToolController", "Select", 1, "ToolId")?.call(scene.tools, &mut [arg(&mut tool)])?;
-    Ok(())
-}
-
-/// The tools the player could take in hand instead of this one: `not_now` when there are none yet.
-pub fn others(scene: &Scene) -> Result<Vec<i32>, Reply> {
-    let unlocked = method!("GoldDigger", "ToolController", "IsUnlocked", 1)?;
-    let equipped = tool(scene)?;
-    let mut others = Vec::new();
-    for mut tool in TOOLS {
-        if tool != equipped && unbox_bool(unlocked.call(scene.tools, &mut [arg(&mut tool)])?)? {
-            others.push(tool);
-        }
-    }
-    if others.is_empty() {
-        return Err(not_now("The player has no other tool yet."));
-    }
-    Ok(others)
-}
-
-pub fn random_tool(scene: &Scene) -> Done {
-    Ok(select(scene, unity::pick(&others(scene)?))?)
 }

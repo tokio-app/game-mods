@@ -15,6 +15,8 @@ One Million Coins (Steam 5258340, `One Million Coins.exe`; Unity 6000.6 on Mono)
 - Gifts' coins don't count for the game's leaderboards. An action that helps sets `RankingEligible` to false, as the game's test mode does (`HELPS` in `game/mod.rs`). One that gives coins also makes the run's id too long for the Collectors leaderboard to count (`GIVES`, `LifetimeCoinStats.Record`), after recording what the player banked until then. A new action goes in those lists when it does the same.
 - **Never write `SaveManager._statisticsValid`** for that. The save it leaves has no receipt, and one save without it stops the player's whole lifetime history from syncing (`LifetimeCoinStats.ImportSave` reads every slot).
 - The blackout is black fog (the user's call, over cutting the view short and over turning the lamps off).
+- The shovel, the magnet and the pocket bank, which a player can earn, have the four tool actions. The other 13 tools are in the game's files but this version never gives them, so they're only lent (the user's call).
+- The game's tool bar has four places. The mod draws the other tools after them, with the game's own methods (the user's call).
 
 ## How the game works
 
@@ -25,6 +27,11 @@ One Million Coins (Steam 5258340, `One Million Coins.exe`; Unity 6000.6 on Mono)
 - Skill points come from coins collected. `_legacySkillPointCredit` holds the ones that don't, and is saved. A load drops the skills there are no points for, so `coins_back` tops it up to what's spent (`keep_skills`).
 - `_skillBonuses` is worked out again from the learned skills at each load, and never saved. A skill learned during an effect adds to what the mod wrote, so `own` keeps that part apart. It's a struct inside the object: `Field::inside` finds its fields.
 - Tools read the bonuses at each grab, so a change works at once.
+- `GameProgressManager.OwnsItem` is what everything goes by for tools: `IsToolUnlocked` (the keys, the wheel, the bar), `PlacePocketBank` and `CanThrowGrenade`. So that's the one the mod hooks (`tools.rs`). Hooked one level up, at `IsToolUnlocked`, a lent pocket bank couldn't be placed and G threw no lent grenade.
+- Loading a vault asks it too, for the tool in hand and a standing pocket bank, before the mod's tick sees the new vault. So what viewers said is kept with the vault it was said in (`VAULT`, `BARE`).
+- A pocket bank that stands goes on banking whoever has it: taking the tool away also packs it (`PackPocketBank`).
+- A thrown grenade ("trap" in the code) fills up again until a bag takes all it holds at once, up to 1,200 coins, which a small bag never does. The save keeps it too, so it would stay for good. Taking the tool away bursts it onto the floor (`coins::burst`).
+- The screen is IMGUI (`GoldDiggerHUD`), over Unity's UI. `DrawOverdriveShortcut` is the last thing the tool bar draws, and gets the bag's place: a place too close to the bag goes in the row above (`place`, the game's own rule).
 
 ## Traps
 
