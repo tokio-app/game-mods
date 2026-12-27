@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-howtofish"
+version = "0.1.0"
+dependencies = [
+ "tokio-mod-core",
+]
+
+[[package]]
 name = "tokio-mod-core"
 version = "0.1.0"
 
