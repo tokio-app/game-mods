@@ -1,11 +1,13 @@
 //! The game's own viewer effects, made for its Twitch integration (TwitchEffects): the game caps
 //! their amounts (TwitchRules.MaxAmount) and names the viewer in its notice. Its queue runs them only
 //! during its holiday event (TwitchEffects.Tick drops them otherwise), so each runs at once, as Tick
-//! does when the game isn't busy. Its ball rains are left out: rain_balls and rain_golden are ours.
+//! does when the game isn't busy. Its ball rains are left out: rain_balls and rain_golden are ours. So are
+//! its notices: ours say it in the streamer's language, like every other action's.
 
 use super::{busy, not_now, robots, unity, Done};
 use std::cell::RefCell;
 use std::ptr::null_mut;
+use tokio_mod_core::notice::Left;
 use tokio_mod_core::protocol::Request;
 use tokio_mod_core::runtime::{arg, class, field, method, read_string, string, unbox, unbox_bool, Obj, Pin};
 
@@ -59,6 +61,8 @@ struct TwitchEffect {
 thread_local! {
     // Ours, when the game has no Twitch host to run its own
     static OWN: RefCell<Option<Pin>> = const { RefCell::new(None) };
+    // The ones that ran last, ours or the game's
+    static USED: RefCell<Option<Pin>> = const { RefCell::new(None) };
 }
 
 pub fn run(effect: &Effect, request: &Request, day: Obj) -> Done {
@@ -85,18 +89,36 @@ pub fn run(effect: &Effect, request: &Request, day: Obj) -> Done {
         message: string(""),
         from_chat: false,
     };
-    let outcome: i32 = unbox(
-        method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "Execute", 1)?
-            .call(effects, &mut [arg(&mut twitch)])?,
-    )?;
-    if outcome == 0 {
-        return Ok(());
+    let notices = field!("TwoPixels.BackroomCleaner.Twitch", "TwitchRuleSet", "notices")?;
+    let rules = method!("TwoPixels.BackroomCleaner.Twitch", "TwitchRules", "get_Set", 0)?.call(null_mut(), &mut [])?;
+    let own = (!rules.is_null()).then(|| notices.get::<u8>(rules));
+    own.iter().for_each(|_| notices.set(rules, 0u8));
+    let ran = method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "Execute", 1)?
+        .call(effects, &mut [arg(&mut twitch)]);
+    own.iter().for_each(|own| notices.set(rules, *own));
+    let outcome: i32 = unbox(ran?)?;
+    if let Some(old) = USED.replace(Some(Pin::new(effects))) {
+        old.free();
     }
-    // Retry and Defer are the game's "not yet", which its queue would keep for later too
     let last =
         method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "get_LastResult", 0)?.call(effects, &mut [])?;
-    let outcome = if outcome == 1 { "Retry" } else { "Defer" };
-    Err(busy(format!("{outcome}: {}", read_string(last).unwrap_or_default())))
+    let last = read_string(last).unwrap_or_default();
+    match outcome {
+        // It starts with the viewer's name
+        0 if did_nothing(last.trim_start_matches(who).trim_start_matches(": ")) => Err(not_now(last)),
+        0 => Ok(()),
+        // Retry and Defer are the game's "not yet", which its queue would keep for later too
+        1 => Err(busy(format!("Retry: {last}"))),
+        _ => Err(busy(format!("Defer: {last}"))),
+    }
+}
+
+/// Whether the game had nothing to do an effect to. It calls that done too, and says why only in its notice and its log,
+/// which is in German: "kein Roboter bei der Arbeit" (no robot at work), "schon 3 Elfen unterwegs" (3 elves around).
+fn did_nothing(result: &str) -> bool {
+    ["kein", "nichts ", "schon ", "Tasche war leer"].iter().any(|start| result.starts_with(start))
+        // The scares it turns off in Cozy
+        || result.contains("Cozy")
 }
 
 fn max_amount(mut action: i32) -> Result<i32, String> {
@@ -132,6 +154,23 @@ fn instance(day: Obj) -> Result<Obj, String> {
     Ok(own)
 }
 
+/// The effects the game times itself, and the seconds each has left.
+pub fn running(now: f32) -> Result<Vec<(&'static str, Left)>, String> {
+    let Some(effects) = USED.with_borrow(|used| used.as_ref().map(Pin::get)) else {
+        return Ok(Vec::new());
+    };
+    let dark: f32 = field!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "_darkUntil")?.get(effects);
+    let strike: f32 = field!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "_strikeUntil")?.get(effects);
+    let cage: Obj = field!("TwoPixels.BackroomCleaner.Twitch", "TwitchCage", "_active")?.get_static();
+    let locked: f32 = if unity::alive(cage) {
+        field!("TwoPixels.BackroomCleaner.Twitch", "TwitchCage", "_remaining")?.get(cage)
+    } else {
+        0.0
+    };
+    let left = [("lights_out", dark - now), ("robot_strike", strike - now), ("cage", locked)];
+    Ok(left.into_iter().filter(|(_, left)| *left > 0.0).map(|(id, left)| (id, Left::Seconds(left.into()))).collect())
+}
+
 pub fn tick(day: Obj) -> Result<(), String> {
     let Some(own) = OWN.with_borrow(|o| o.as_ref().map(Pin::get)) else {
         return Ok(());
@@ -145,4 +184,20 @@ pub fn tick(day: Obj) -> Result<(), String> {
     let mut paused = true;
     method!("TwoPixels.BackroomCleaner.Twitch", "TwitchEffects", "Tick", 1)?.call(own, &mut [arg(&mut paused)])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_effect_with_nothing_to_do_it_to_did_nothing() {
+        let nothing = ["kein Roboter bei der Arbeit", "keine Lampen hier", "nichts zum Abziehen", "Tasche war leer"];
+        for result in nothing.into_iter().chain(["schon 3 Elfen unterwegs", "Schreck (Cozy: aus)"]) {
+            assert!(did_nothing(result), "{result}");
+        }
+        for result in ["2 Roboter streiken", "Licht aus, 15 s", "+50 €", "2× Robot Ana", ""] {
+            assert!(!did_nothing(result), "{result}");
+        }
+    }
 }

@@ -6,23 +6,20 @@ mod clock;
 mod creature;
 mod effects;
 mod foods;
+mod hud;
 mod jumpscare;
 mod robots;
+mod tools;
 
-use balls::{Kind, Place};
 use std::ptr::null_mut;
 use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, not_in_game, not_now, Done, Reply, Request, UNKNOWN_ACTION};
 use tokio_mod_core::runtime::{arg, class, method, read_string, unbox_bool, Obj};
 use tokio_mod_core::unity;
 
-/// Each action id, and whether it takes an amount. The game's viewer effects follow (`effects`).
+/// Each action id, and whether it takes an amount. The ball rains (`balls`), the game's viewer effects (`effects`) and
+/// the tools' own (`tools`) follow.
 const ACTIONS: &[(&str, bool)] = &[
-    ("rain_balls", true),
-    ("rain_balls_around", true),
-    ("rain_golden", true),
-    ("rain_rainbow", true),
-    ("ball_burst", true),
     ("clean_balls", true),
     ("clean_balls_around", true),
     ("add_time", true),
@@ -40,11 +37,17 @@ const ACTIONS: &[(&str, bool)] = &[
     ("pear", false),
     ("jumpscare", false),
     ("creature_kill", false),
+    ("bare_hands", true),
+    ("tool_jam", true),
+    ("random_tool", false),
 ];
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
-    ACTIONS.iter().copied().chain(effects::CATALOG.iter().map(|e| (e.id, e.amount))).collect()
+    let rains = balls::RAINS.iter().map(|rain| (rain.id, true));
+    let effects = effects::CATALOG.iter().map(|e| (e.id, e.amount));
+    let tools = tools::actions().iter().map(|(id, timed)| (id.as_str(), *timed));
+    ACTIONS.iter().copied().chain(rains).chain(effects).chain(tools).collect()
 }
 
 /// What the game's own Twitch queue waits out: loading, the day's banner and change, death, a
@@ -62,23 +65,27 @@ fn game_busy() -> Done {
 
 /// Runs one request. `day` is the shift's DayTimeService, whose Update is ticking.
 pub fn run(request: &Request, day: Obj) -> Reply {
-    game_busy().and_then(|()| dispatch(request, day)).err().unwrap_or(Reply::Done)
+    match game_busy().and_then(|()| dispatch(request, day)) {
+        Ok(()) => {
+            tokio_mod_core::hud::say(request);
+            Reply::Done
+        }
+        Err(reply) => reply,
+    }
 }
 
 fn dispatch(request: &Request, day: Obj) -> Done {
     let amount = request.amount;
+    if let Some(rain) = balls::RAINS.iter().find(|rain| rain.id == request.action) {
+        return balls::rain(rain, amount);
+    }
     match request.action.as_str() {
-        "rain_balls" => balls::rain(amount, Kind::Plain, Place::InView),
-        "rain_balls_around" => balls::rain(amount, Kind::Plain, Place::Around),
-        "rain_golden" => balls::rain(amount, Kind::Golden, Place::InView),
-        "rain_rainbow" => balls::rain(amount, Kind::Rainbow, Place::InView),
-        "ball_burst" => balls::rain(amount, Kind::Plain, Place::Burst),
         "clean_balls" => balls::clean(amount, false),
         "clean_balls_around" => balls::clean(amount, true),
         "add_time" => clock::shift(day, amount as f32),
         "remove_time" => clock::shift(day, -(amount as f32)),
-        "sunrise" => call(day, method!("TwoPixels.DayTime", "DayTimeService", "WakeUp", 0)),
-        "restart_day" => call(day, method!("TwoPixels.DayTime", "DayTimeService", "RestartDay", 0)),
+        "sunrise" => clock::sunrise(day),
+        "restart_day" => clock::restart(day),
         "blackout" => unity::service(class!("TwoPixels.LightSystem", "LightSystemService")).and_then(|lights| {
             call(lights, method!("TwoPixels.LightSystem", "LightSystemService", "EnterTurningOff", 0))
         }),
@@ -89,6 +96,10 @@ fn dispatch(request: &Request, day: Obj) -> Done {
         "coffee" | "apple" | "banana" | "lemon" | "pear" => foods::eat(&request.action),
         "jumpscare" => jumpscare::start(day),
         "creature_kill" => jumpscare::kill(),
+        "bare_hands" => tools::bare_hands(amount),
+        "tool_jam" => tools::jam(amount),
+        "random_tool" => tools::random_tool(),
+        id if tools::start(id, amount)? => Ok(()),
         id => match effects::CATALOG.iter().find(|e| e.id == id) {
             Some(effect) => effects::run(effect, request, day),
             None => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
@@ -110,13 +121,17 @@ pub fn tick(day: Obj) {
     static FOODS: Once = Once::new();
     static EFFECTS: Once = Once::new();
     static CREATURE: Once = Once::new();
+    static TOOLS: Once = Once::new();
+    static HUD: Once = Once::new();
     // A failure that repeats every frame is logged once
-    let steps: [(&Once, &str, Step); 5] = [
+    let steps: [(&Once, &str, Step); 7] = [
         (&BALLS, "Balls", |_| balls::tick()),
         (&JUMPSCARE, "Jumpscare", jumpscare::tick),
         (&FOODS, "Foods", |_| foods::tick()),
         (&EFFECTS, "Viewer effects", effects::tick),
         (&CREATURE, "Creature", |_| creature::tick()),
+        (&TOOLS, "Tools", |_| tools::tick()),
+        (&HUD, "The screen", hud::tick),
     ];
     for (once, name, step) in steps {
         if let Err(e) = step(day) {
@@ -140,6 +155,6 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog.len());
         // Tokio's MOD_ACTIONS.playrooms
-        assert_eq!(catalog.len(), 37);
+        assert_eq!(catalog.len(), 56);
     }
 }

@@ -20,6 +20,10 @@ pub fn set_harmless(harmless: bool) -> Done {
     Ok(())
 }
 
+pub fn harmless() -> bool {
+    HARMLESS.get()
+}
+
 pub fn tick() -> Result<(), String> {
     if !HARMLESS.get() {
         return Ok(());
