@@ -2,7 +2,7 @@
 # Prints mods.json, the catalog Tokio installs and updates the mods from: each game's newest published
 # release, with its file's URL, size and SHA-256, and for Minecraft the game version its jar targets
 # (the jar's own depends.minecraft). Every release carries the whole catalog, so the latest release
-# has it. Its format is in README.md, and Tokio's parser mirrors it.
+# has it. Its format is in .claude/rules/releases.md, and Tokio's parser mirrors it.
 # Usage: scripts/catalog.sh (needs gh signed in or GH_TOKEN, jq, unzip, sha256sum)
 set -euo pipefail
 repo=${GITHUB_REPOSITORY:-tokio-app/game-mods}
