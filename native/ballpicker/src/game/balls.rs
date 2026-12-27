@@ -5,10 +5,10 @@
 
 use super::{player, playing, Done};
 use std::cell::RefCell;
-use tokio_mod_core::log;
 use tokio_mod_core::protocol::{busy, not_now};
 use tokio_mod_core::runtime::{arg, array_items, array_len, field, method, unbox_bool, Obj, Pin};
 use tokio_mod_core::unity::{self, Vec3};
+use tokio_mod_core::{log, notice};
 
 const PER_FRAME: usize = 40;
 /// The balls picked from one read of the field, which stalls the GPU for a moment. Few enough that
@@ -145,8 +145,14 @@ pub fn rain(session: Obj, amount: i32) -> Done {
                 return Err(not_now("The field has no more balls to drop."));
             }
         }
+        notice::taken("rain_balls", amount.into());
         Ok(())
     })
+}
+
+/// How many are still to fall.
+pub fn left() -> i64 {
+    RAIN.with_borrow(|rain| rain.left as i64)
 }
 
 /// The rest of a rain stays where it is.

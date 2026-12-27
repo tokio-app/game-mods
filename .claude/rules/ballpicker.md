@@ -12,6 +12,7 @@ BALL PICKER - Clean Up the Golf Yard (Steam 5035380, `BallPicker.exe`; Unity 600
 - The first version has four kinds of actions: money, ball chaos (a ball rain, emptying the bag), player chaos (camera shake, spinning, teleporting, out of the cart, the cart recalled, flying for a while) and timed boosts (upgrades changed for N seconds) (the user's call). Each joins Tokio's `MOD_ACTIONS.ballpicker` only once it works in the game.
 - It's released as `tokio-ballpicker-<version>.zip` holding `version.dll`, like every native mod (the user's call).
 - The ball rain is the main reason for this mod, and it drops real balls: moved from the last yards, then new ones in the places of collected balls. Both stay in the save. It has no cap: that's up to the streamer (the user's calls).
+- Its three tools and the cart have the four tool actions, and there's a tool jam, bare hands and a random tool (the user's call: "just like in the other games").
 - Money is in dollars: the game keeps cents (`Economy.CentsPerDollar`). `money_take` takes what's there when the amount is more than the balance.
 
 ## Waiting for the user
@@ -27,6 +28,18 @@ Built this way, not confirmed yet:
 - It isn't Playrooms' studio (its `app.info` names Indie Souls Studio), so nothing of Playrooms' game code carries over. It has no Twitch integration, so there's no game notice naming the viewer.
 - `GolfYard.Gameplay.GameSession` reaches everything: `get_Economy()`, `get_Bag()`, `get_Upgrades()`, `get_State()` (a `UiState`), and the fields `player` (`PlayerController`), `cart` (`CartController`), `sim` (`BallSimSystem`), `collector` and `toolBelt`.
 - `UpgradeService.SetCheatOverride(id, value)` and `ClearCheatOverride(id)` change an upgrade's effect until cleared, kept in memory only. The effect is absolute (metres per second, seconds between pickups, the bag's size), and the game puts it in place only in `GameSession.ApplyUpgradeEffects` (private), which its own cheat menu calls after the override.
+
+## The tools
+
+- `ToolBelt.OwnedMask` is what the player bought, and the game may save it at any moment: never write it. The game asks it when the player picks a tool, so `tools.rs` corrects the pick right after, in the same frame, and takes back the message that they don't own it (`hush`).
+- `ToolBeltViewModel.Apply` tells the tool bar which tools to show. The game calls it only when something changes, so the mod does while viewers have a say.
+- The cart is the fourth yard's reward. It comes and goes with its GameObject, and the player leaves it first, through the game's own `Exit`.
+- The game locks the tools itself in the cart (`ToolBelt.Locked`), so the jam's lock waits out a ride and only undoes its own.
+
+## The screen
+
+- It's drawn with NoesisGUI, whose fonts TextMeshPro can't use. The game's own (`Fredoka-Bold`) is in a `NoesisFont` as the file's bytes, which the mod writes to `%TEMP%\TokioBallPicker.ttf` for TextMeshPro to read.
+- The messages start under the yard's sign, and the lines stay over the card the game shows for the picker.
 
 ## Traps
 

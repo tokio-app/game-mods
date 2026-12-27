@@ -35,7 +35,15 @@ Each one needs a game session: without a `GolfYard.Gameplay.GameSession` in the 
 | `slow_walk`     | seconds | Walks at 40% of the speed                                                                                                                              | The same, with 0.4 ×                                                                                                                                                           |
 | `super_collect` | seconds | Picks balls up from three times as far, three times as many at once, four times as often                                                               | The same for `collect_range` (3 × the range in use, `get_CollectRangeEffective`), `collect_amount` (3 ×) and `collect_speed` (the seconds between pickups, ÷ 4, at least 0.05) |
 | `tiny_bag`      | seconds | The bag holds a tenth (at least 1); balls already in it stay, and it's just full until the end                                                         | The same for `backpack`, 0.1 ×                                                                                                                                                 |
+| `<tool>_on`     |         | Hands the tool to the player until the save is loaded again                                                                                            | `ToolBelt.Apply` when the player picks it, and `ToolBeltViewModel.Apply` for the tool bar                                                                                      |
+| `<tool>_off`    |         | Takes it away until the save is loaded again                                                                                                           | The same                                                                                                                                                                       |
+| `<tool>_lend`   | seconds | Hands it over for a while                                                                                                                              | The same                                                                                                                                                                       |
+| `<tool>_take`   | seconds | Takes it away for a while                                                                                                                              | The same                                                                                                                                                                       |
+| `tool_jam`      | seconds | Neither the tools nor the hands pick anything up                                                                                                       | `ToolBelt.set_Locked`, which the game uses in the cart                                                                                                                         |
+| `bare_hands`    | seconds | Only the hands                                                                                                                                         | `ToolBelt.Apply`                                                                                                                                                               |
+| `random_tool`   |         | Another of the player's tools in hand                                                                                                                  | `ToolBelt.Apply`                                                                                                                                                               |
 
+- **The tools:** `<tool>` is `sweeper`, `picker`, `vacuum` or `cart`. The save keeps the tools the player bought (`ToolBelt.OwnedMask`), which none of this touches: loading it gives them back exactly those. A tool the player has can't be handed over again, and one they don't have can't be taken (`not_now`). Taking the cart away gets the player out of it first.
 - **Timed actions** (`camera_shake`, `fly`, the boosts): the same one sent while it runs adds its seconds; a spin adds its turn. Another boost of the same upgrade (a fast walk during a slow one) replaces the running one. They run on game time (`Time.time`), so the pause holds them, and each ends on time, or early when the session ends: at its main menu they're undone, and a session that's gone takes them with it. During the finale the shake and the spin wait, and the fly turns off until it's over.
 - **The boosts** use the game's cheat overrides, which it keeps only in memory (`UpgradeService.ExportLevels` saves the levels, not the overrides). Each starts from what the upgrade gives at that moment and ends by clearing its overrides, which also clears one the player set themselves on the same upgrade.
 - **The ball rain** never makes the field's list longer. The game loads a saved field only when its number of balls is the one it ships with (255,315), and otherwise starts a fresh field: one ball more would undo the player's whole progress. `UploadState`, the game's own way to load balls, also resets the starting count and the collected counters.
@@ -44,6 +52,10 @@ Each one needs a game session: without a `GolfYard.Gameplay.GameSession` in the 
   - They fall within 5 m of the player from 6–10 m up, inside the fences, 40 a frame, each counting for the yard it lands in. That yard takes longer to finish; a finished one stays finished.
   - There's no cap (the user's call, as in Playrooms): a rain ends when every ball it may take has fallen once, about 246,000 in any save. Several rains add up. A pause, a load or the main menu holds them.
   - Each read of the field gives the next 2,000 balls, moved within a second or so: one collected in between would come back.
+
+## On the screen
+
+What just happened shows at the top ("Ana (Rose): Fly 20 s"), and what still runs at the right, with the seconds it has left. A ball rain counts the balls still to fall out of all that viewers sent, the ones waiting in Tokio too. It's in the game's own font and colors, and hides while the game is paused or at its menu. The balls to collect aren't there: the game's own counter already includes the viewers' ones.
 
 ## Checked in the game
 
@@ -63,6 +75,11 @@ Checked on 2026-12-22 on the open field, with the player saying what they saw:
 - `rain_balls` with 10,000 and only 752 to be had brought back all 205 collected balls and stopped: the save had no empty place left, and the collected total and the money stayed.
 
 Checked on 2026-12-26 with the real Tokio and the shared core's `stop`: every action ran, the cart's two answering `not_now` without a cart. A rain of 20,000 balls ended at once on a pause, when its action was turned off and when Tokio closed, 16,000 to 18,000 balls short by the mod's log.
+
+Checked on 2026-12-27 with a stand-in for Tokio, the player using the tools:
+
+- All 19 tool actions, with the keys and the wheel. The cart was confiscated while the player drove it, and came back 8 s later. The save the game wrote while all the tools were handed over had none of them as bought.
+- The messages, the lines and the rain's count: 10,000 balls, then 5,000 more, read "13.760 / 15.000". They hide while the game is paused, and take about 0.3 ms a frame.
 
 Left out: a burst with the sim's own `SandBurst`. It only digs balls out of sand piles, and does nothing on grass.
 

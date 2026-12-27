@@ -3,15 +3,16 @@
 
 mod balls;
 mod chaos;
+mod hud;
 mod timed;
+mod tools;
 
-use std::ptr::null_mut;
 use tokio_mod_core::log::Once;
 use tokio_mod_core::protocol::{busy, Done, Reply, Request, NOT_IN_GAME, UNKNOWN_ACTION};
 use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Obj};
 use tokio_mod_core::unity;
 
-/// Each action id, and whether it takes an amount. The timed ones take seconds.
+/// Each action id, and whether it takes an amount. The timed ones take seconds. The tools' own follow (`catalog`).
 const ACTIONS: &[(&str, bool)] = &[
     ("money_give", true),
     ("money_take", true),
@@ -27,11 +28,15 @@ const ACTIONS: &[(&str, bool)] = &[
     ("slow_walk", true),
     ("super_collect", true),
     ("tiny_bag", true),
+    ("bare_hands", true),
+    ("tool_jam", true),
+    ("random_tool", false),
 ];
 
 /// Every action id Tokio may send, and whether it takes an amount.
 pub fn catalog() -> Vec<(&'static str, bool)> {
-    ACTIONS.to_vec()
+    let tools = tools::actions().iter().map(|(id, timed)| (id.as_str(), *timed));
+    ACTIONS.iter().copied().chain(tools).collect()
 }
 
 /// Runs one request.
@@ -48,24 +53,45 @@ pub fn run(request: &Request, _: Obj) -> Reply {
         "camera_shake" => playing().and_then(|s| timed::shake(s, seconds)),
         "spin" => playing().and_then(timed::spin),
         "fly" => playing().and_then(|s| timed::fly(s, seconds)),
+        "bare_hands" => playing().and_then(|s| tools::bare_hands(s, seconds)),
+        "tool_jam" => playing().and_then(|s| tools::jam(s, seconds)),
+        "random_tool" => playing().and_then(tools::random_tool),
         id => match timed::BOOSTS.iter().find(|b| b.id == id) {
             Some(boost) => playing().and_then(|s| timed::boost(s, boost, seconds)),
-            None => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
+            None => match playing().and_then(|s| tools::start(s, id, seconds)) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(Reply::fail(UNKNOWN_ACTION, format!("Unknown action \"{id}\"."))),
+                Err(reply) => Err(reply),
+            },
         },
     };
-    done.err().unwrap_or(Reply::Done)
+    match done {
+        Ok(()) => {
+            tokio_mod_core::hud::say(request);
+            Reply::Done
+        }
+        Err(reply) => reply,
+    }
 }
 
-/// The ball rain and the timed effects, after the frame's requests ran.
+/// The ball rain, the timed effects and the screen, after the frame's requests ran.
 pub fn tick(_: Obj) {
     static RAIN: Once = Once::new();
     static TIMED: Once = Once::new();
+    static TOOLS: Once = Once::new();
+    static HUD: Once = Once::new();
     // A failure that repeats every frame is logged once
     if let Err(e) = timed::tick() {
         TIMED.log(&format!("Timed effects: {e}"));
     }
     if let Err(e) = balls::tick() {
         RAIN.log(&format!("Ball rain: {e}"));
+    }
+    if let Err(e) = tools::tick() {
+        TOOLS.log(&format!("Tools: {e}"));
+    }
+    if let Err(e) = hud::tick() {
+        HUD.log(&format!("The screen: {e}"));
     }
 }
 
@@ -98,8 +124,7 @@ fn session() -> Result<Obj, Reply> {
 /// pause stops time) or plays its finale, which both end by themselves.
 fn playing() -> Result<Obj, Reply> {
     let session = session()?;
-    let time_scale = unbox::<f32>(method!("UnityEngine", "Time", "get_timeScale", 0)?.call(null_mut(), &mut [])?)?;
-    if time_scale <= 0.0 {
+    if unity::paused()? {
         return Err(busy("The game is paused."));
     }
     if ui_state(session)? == field!("GolfYard.Gameplay", "UiState", "Finale")?.get_static::<i32>() {
@@ -166,7 +191,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), catalog.len());
         // Tokio's MOD_ACTIONS.ballpicker
-        assert_eq!(catalog.len(), 14);
+        assert_eq!(catalog.len(), 33);
     }
 
     #[test]
