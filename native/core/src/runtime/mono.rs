@@ -23,6 +23,7 @@ api! {
     method_get_class: fn(Ptr) -> Ptr;
     method_signature: fn(Ptr) -> Ptr;
     method_full_name: fn(Ptr, i32) -> *mut c_char;
+    compile_method: fn(Ptr) -> *mut u8;
     signature_get_params: fn(Ptr, *mut *mut c_void) -> Ptr;
     type_get_name: fn(Ptr) -> *mut c_char;
     type_get_object: fn(Ptr, Ptr) -> Obj;
@@ -82,6 +83,11 @@ pub unsafe fn find_class(namespace: &CStr, name: &CStr) -> Ptr {
     null()
 }
 
+/// A Mono game has all of Unity's C#, so nothing needs this.
+pub unsafe fn engine_call(_: &CStr) -> Ptr {
+    null()
+}
+
 pub unsafe fn object_class(obj: Obj) -> Ptr {
     (api().object_get_class)(obj)
 }
@@ -110,6 +116,11 @@ pub unsafe fn method_is_generic(method: Ptr) -> bool {
     let full = text(raw);
     (a.free)(raw as *mut c_void);
     full.contains(&format!(":{}<", text((a.method_get_name)(method))))
+}
+
+/// Where the method's machine code is, made now if it never ran.
+pub unsafe fn method_code(method: Ptr) -> *mut u8 {
+    (api().compile_method)(method)
 }
 
 pub unsafe fn method_params(method: Ptr) -> Vec<Ptr> {

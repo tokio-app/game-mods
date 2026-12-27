@@ -42,6 +42,7 @@ api! {
     gchandle_free: fn(usize) -> ();
     format_exception: fn(Obj, *mut c_char, i32) -> ();
     array_length: fn(Obj) -> u32;
+    resolve_icall: fn(*const c_char) -> Ptr;
 }
 
 static API: OnceLock<Api> = OnceLock::new();
@@ -67,6 +68,10 @@ pub unsafe fn find_class(namespace: &CStr, name: &CStr) -> Ptr {
         }
     }
     null()
+}
+
+pub unsafe fn engine_call(name: &CStr) -> Ptr {
+    (api().resolve_icall)(name.as_ptr())
 }
 
 pub unsafe fn object_class(obj: Obj) -> Ptr {

@@ -37,9 +37,29 @@ Everything here is about the Unity games, but for what says Godot: a Godot game 
 - Lookups (`class!`, `method!`, `field!`) run once and keep their result, a missing one too: an action whose game call is gone answers `failed` with the name, and the rest keep working. So a lookup must never run before the game's assemblies are loaded, or its failure is kept for good.
 - `Field::set` takes a value, or an `Obj` for a field of a reference type: both runtimes want that one itself, not its address (`by_reference`). An address there crashed PEAK as soon as the game read the field.
 - `Field::inside` finds a field of a struct held in an object. Both runtimes count a struct's fields from the 16-byte header it has when boxed, which it hasn't there. Never read a game's whole struct into one of ours: the runtime copies all of it, over our stack if a game update made it bigger.
+- **Never search the scene on every frame.** `FindAnyObjectByType` goes through every object there is: 4 ms in Playrooms, so 8 ms a frame while it rained (0.1.3 and before). `unity::find_any` keeps what it found while it's there. `find_all` doesn't: only for an action.
 - `connection::connected()` says whether Tokio is there now: a mod changes the game's own rules for a stream only then (PEAK's last minute).
 - `Method::call` takes, per argument, the object for a reference type, a pointer to the value for a value type, and a pointer to the storage for `out` and `ref`. A value type comes back boxed. The game's exception comes back as its text (`failed`).
 - Mono: `mono_string_new`, `mono_type_get_object` and `mono_object_new` take the domain; field lookups walk the parent classes by hand; "generic" is read from the method's full name.
+- `Method::hook` has every call of a Mono method come to ours, and gives back where the game's own can still be called. It puts a jump over the start of the compiled code and moves what was there to a place of its own. It knows only the instructions Mono makes a method's frame with (`under_jump`), and fails on any other. Arguments come as in any Windows function, a struct over 8 bytes by its address. Mono inlines a method of under 20 bytes of IL, and those can't be hooked.
+- A game may ask a hooked method over a thousand times a frame (One Million Coins' `OwnsItem`): ours must answer without calling into the runtime.
+
+## On the screen
+
+- `notice.rs` keeps what Tokio calls each action and works out the lines for what still runs. `hud.rs` draws them with Unity's own UI, in the font and colors each game's `hud.rs` gives it (`Look`): what just happened at the top, what still runs at the right.
+- Show only what the game doesn't show already, in few pieces that look like its own (the user's call). Ball Picker has no sign for the balls to collect because its counter already counts the viewers' ones.
+- **A rain's line counts all that viewers sent** (the user's call), so the streamer knows how much is missing: what the mod still has (`Left::Count`), and what waits in Tokio (`waiting`). The mod says what it took with `notice::taken`. Tokio repeats a waiting step every second, so what it hasn't said for 3 s is forgotten.
+- **The counter** (`COUNTER`) is one number for several actions, big at the top, with the word Tokio sends for it (`counts`): "1,497 Balls". Only what's missing, without the total (the user's call). Playrooms and Quadrillion Carrots have it, since neither game shows how many lie around.
+- What comes while it's all hidden shows once it's back, if that's within a minute.
+- A game with a list of its own for what still runs draws the lines there (Quadrillion Carrots), and hands `hud::draw` the rest.
+- A line needs its action's id, as in the catalog, and `hud::tick` none of the game's objects to hide it all, as behind a menu.
+- A viewer's name never reaches rich text whole (`plain`), and what a game's font can't draw is left out (`drawable`).
+- `Canvas.set_renderMode` can be missing: an IL2CPP build leaves out what its game never calls. A new canvas is then a thing in the world, which nobody sees. The engine still has the function, so `over_the_screen` asks it by its name (`engine_call`).
+
+## What viewers hand over
+
+- `lent.rs` is every game's rule for tools (`_on`, `_off`, `_lend`, `_take`): handed over or taken away until the save is loaded again, or for some seconds, after which the player has what they had. More seconds of the same add up.
+- It never reaches the save: what the player bought or earned stays as it is (the user's call). So a game's own books aren't written. The mod answers for them, or corrects the game right after it asked.
 
 ## Requests and timings (a contract with Tokio's timeouts)
 

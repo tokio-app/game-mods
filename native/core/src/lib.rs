@@ -16,9 +16,12 @@
 
 pub mod connection;
 pub mod godot;
+pub mod hud;
 mod jobs;
+pub mod lent;
 mod loader;
 pub mod log;
+pub mod notice;
 pub mod protocol;
 #[doc(hidden)]
 pub mod proxy;

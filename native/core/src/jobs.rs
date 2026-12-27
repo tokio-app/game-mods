@@ -4,6 +4,7 @@
 
 use crate::connection::Outbox;
 use crate::log::{self, Once};
+use crate::notice;
 use crate::protocol::{self, Parsed, Reply, Request, BUSY, FAILED, NOT_IN_GAME};
 use crate::queue::Queue;
 use crate::runtime::Obj;
@@ -89,12 +90,14 @@ fn tick(context: Obj) {
     let Some(game) = crate::game() else { return };
     *LAST_TICK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     let run = |(job, queued): (Job, Instant)| {
+        notice::heard(&job.request);
         let reply = if queued.elapsed() > MAX_WAIT {
             Reply::fail(FAILED, format!("The game was busy for over {} s.", MAX_WAIT.as_secs()))
         } else {
             catch_unwind(AssertUnwindSafe(|| (game.run)(&job.request, context)))
                 .unwrap_or_else(|_| Reply::fail(FAILED, "The mod panicked."))
         };
+        notice::answered(&job.request, &reply);
         let _ = job.outbox.send(Some(reply.to_json(job.request.id)));
     };
     static STOPPED: AtomicU32 = AtomicU32::new(0);
@@ -105,6 +108,7 @@ fn tick(context: Obj) {
     before.into_iter().for_each(run);
     if STOPPED.swap(stops, Ordering::SeqCst) != stops {
         (game.stop)();
+        notice::stop();
     }
     after.into_iter().for_each(run);
     (game.tick)(context);
