@@ -20,12 +20,17 @@ Playrooms (Steam 5037510; Unity 6000.6, IL2CPP) ticks on `TwoPixels.DayTime.DayT
 ## The balls
 
 - What the mod drops are the game's loose balls (`BallService.SpawnLooseBall`), each an object of its own for as long as it lies there, with a collider and a renderer. The game's own 270,000 sleep in a grid it draws together (`DormantBallGrid`), and its own viewer rain keeps to 400 loose ones.
-- So a rain falls at 200 a second (`PER_SECOND`), an event brings at most 10,000 (`LONGEST`) or a burst of 1,000, and at most 1,000 lie around (`MOST`). Without limits, a rain of 1.8 million balls fell for the rest of a LIVE. `LONGEST` and `MOST` are the `max` of these actions in Tokio's `MOD_ACTIONS`: change both together.
-- The oldest make room for new ones, and fall again in waves once fewer than half of `MOST` lie there (`owed`, `again`; the user's call), so the player has to pick up all that viewers sent. The counter at the top is one number for every rain and burst (`running`; the user's call). A ball that's no longer loose was picked up, or went into a pit.
-- Measured on 2026-12-26 with Intel graphics, 18.5 frames a second without any: 15.6 through a long rain, 17 with 1,000 lying in view. At 400 a second it was 7 to 10, since the balls wake the ones they land on, and 13.7 with 2,000 lying there.
+- So a rain falls at 200 a second (`PER_SECOND`), an event brings at most 200,000 (`LONGEST`, about 17 minutes; the user's call) or a burst of 1,000 (`BURST`). Without limits, a rain of 1.8 million balls fell for the rest of a LIVE. `LONGEST` and `BURST` are the `max` of these actions in Tokio's `MOD_ACTIONS`: change both together.
+- As many lie around as fall, with no limit (the user's call), so the player has to pick up all that viewers sent. The counter at the top is one number for every rain and burst (`running`; the user's call).
+- **Balls at rest are frozen** (`settle`; the user's call): kinematic, so the physics leaves them out. Awake, each costs about 23 µs a frame, and one that lands wakes the whole pile: without freezing, 9 frames a second at 4,900 balls and 4.4 at 10,000. With it, about 360 move at a time during a rain, however many lie there.
+- What the player walks into thaws, and what lay on a ball that's gone, and what the game moved itself (it pushes balls out of a full pit), and what's in the game's tool zones (`_liveToolZones`): the broom pushes balls and the vacuums pull them, which does nothing to a frozen one. `Zone` has the game's own layout, so check it after a game update.
+- Only a ball that leaves its place by 5 cm wakes what lay on it, and only what lay on top. With 1 cm, or with the ones beside it, the whole pile woke itself, one ball after the other: they're pressed into each other by up to 3 cm.
+- **A picked-up ball is known by its body:** the game destroys the `Rigidbody` when a ball goes back to its pool, and makes a new one when it's used again, so a frozen one never comes back frozen. `IsLoose` stays true in the pool.
+- Frozen balls don't roll apart, so where they fall makes the pile: each goes to the lowest of 4 spots (`lowest`). Always around the same middle, 10,000 made a hill over the player's head. The rain waits when they'd lie less than half a metre under the player's eyes.
+- What lying ones cost is drawing them, about 1 µs a frame each in view, and 8 to 14 KB of memory. The game draws its own together; handing it ours (`RegisterInstanceBatch`) would be the next step for tens of thousands.
 - They cast no shadow (`keep`): they start right under the ceiling's lamps, so the light on every ball below flickered for as long as others fell.
-- A death ends a rain, and one sent during it waits (`busy`): the streamer whose rain never ended tried dying first.
-- Cleaning takes 50 balls a frame too: 5,000 at once froze the game for 0.4 s.
+- A death ends a rain, and one sent during it waits (`busy`): the streamer whose rain never ended tried dying first. The ones that fell stay after the respawn.
+- Cleaning takes 50 balls a frame too: 5,000 at once froze the game for 0.4 s. It takes the game's own within reach first: 1,594 of 5,000 once.
 
 ## The tools
 

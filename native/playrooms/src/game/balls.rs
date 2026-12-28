@@ -7,7 +7,7 @@ use std::ptr::null_mut;
 use tokio_mod_core::log;
 use tokio_mod_core::notice::{self, Left, COUNTER};
 use tokio_mod_core::protocol::Reply;
-use tokio_mod_core::runtime::{arg, class, field, method, unbox, unbox_bool, Method, Obj, Pin};
+use tokio_mod_core::runtime::{arg, array_items, class, field, method, unbox, unbox_bool, Class, Method, Obj, Pin};
 use tokio_mod_core::unity::{self, Vec3, UP};
 
 #[derive(PartialEq)]
@@ -42,16 +42,35 @@ pub const RAINS: &[Rain] = &[
 
 // More at once goes over the game's per-frame budget for new objects, and taking a ball away costs as much
 const PER_FRAME: i32 = 50;
-// How fast a rain falls. Twice as fast halves the frame rate: the balls wake the ones they land on
+// How fast a rain falls: about 360 balls move at a time then, however many lie there
 const PER_SECOND: f32 = 200.0;
-// The most still to fall, about a minute's rain: one of 1.8 million fell for the rest of a stream. The events that don't
-// fit wait their turn in Tokio, where a pause drops them. Tokio's MOD_ACTIONS has this as the rains' max
-const LONGEST: i32 = 10_000;
-// The most of viewers' balls lying around, and the most of a burst (its max in Tokio). Each stays an object of its own,
-// where the game puts its own to sleep (its Twitch rain stops at 400). The oldest make room, and fall again later
-const MOST: i32 = 1_000;
-// How many of those are looked at on each frame, for whether the player picked them up: all of them within a second
-const LOOKS: usize = 40;
+// The most still to fall, about 17 minutes of rain: one of 1.8 million fell for the rest of a stream. The events that
+// don't fit wait their turn in Tokio, where a pause drops them. Tokio's MOD_ACTIONS has this as the rains' max
+const LONGEST: i32 = 200_000;
+// The most of a burst, which falls at once (its max in Tokio)
+const BURST: i32 = 1_000;
+
+// A rain in view falls up to this far from its middle, each ball where they lie lowest of so many spots, and for each
+// metre nearer to the middle this much higher: frozen balls don't roll apart, and would bury the player under a hill
+const WIDE: f32 = 8.0;
+const SPOTS: usize = 4;
+const SLOPE: f32 = 0.05;
+// With less room than this between the ones that lie there and the ceiling, or the player's eyes, no more fall: buried in
+// frozen balls, nobody sees where to go. The rest waits until there's room, or the player goes somewhere else
+const ROOM: f32 = 0.5;
+
+// A ball that stays this near a place for this many seconds came to rest there. One in the air can't: at the top of a
+// bounce it still moves 5 cm in that time. More, and the next ones knock it away first, so far more of them move at once
+const STILL: f32 = 0.01;
+const REST: f32 = 0.2;
+// How far a ball goes until what lay on it doesn't any more. In a pile, balls are pressed into each other by up to 3 cm,
+// and one that thaws moves out of that
+const LEFT: f32 = 0.05;
+// How far the player goes until the balls in their way thaw again, and how far around them that is
+const STEP: f32 = 0.1;
+const REACH: f32 = 0.9;
+// In how many frames each frozen one is looked at once, for whether it was picked up or moved
+const ROUND: usize = 10;
 
 struct Batch {
     rain: &'static Rain,
@@ -67,18 +86,102 @@ struct Cleaning {
     spots: i32,
 }
 
+// Where a ball is, since when, and how many looks found it there since
+#[derive(Default)]
+struct Spot {
+    at: Vec3,
+    since: f32,
+    looks: u32,
+    // Where others may lie on it: a place it was still at
+    lay: Option<Vec3>,
+}
+
+// A ball of viewers'
+struct Mine {
+    ball: Pin,
+    // Its body, compared only: a ball that's picked up loses it, and gets another when the game uses it again
+    body: usize,
+}
+
+impl Mine {
+    fn new(ball: Obj) -> Result<Mine, String> {
+        Ok(Mine { ball: Pin::new(ball), body: body(ball)? as usize })
+    }
+
+    /// Its body, or none once the ball was picked up or went into a pit.
+    fn body(&self) -> Result<Option<Obj>, String> {
+        let body = body(self.ball.get())?;
+        Ok((body as usize == self.body && unity::alive(body)).then_some(body))
+    }
+}
+
+// One that moves, or did a moment ago
+struct Loose {
+    mine: Mine,
+    spot: Spot,
+}
+
+// One that came to rest, which the physics leaves out until something near it moves: awake, each takes 23 µs a frame, and
+// one that lands on a pile wakes all of it
+struct Frozen {
+    mine: Mine,
+    at: Vec3,
+}
+
+#[derive(PartialEq, Debug)]
+enum Look {
+    Moves,
+    // What lay on it there doesn't any more
+    Left(Vec3),
+    Rests,
+}
+
+impl Spot {
+    fn look(&mut self, at: Vec3, now: f32) -> Look {
+        let far = |from: Vec3, by: f32| at.sub(from).sqr_len() > by * by;
+        if far(self.at, STILL) {
+            (self.at, self.since, self.looks) = (at, now, 0);
+        } else {
+            self.looks += 1;
+            self.lay.get_or_insert(at);
+        }
+        if let Some(lay) = self.lay.take_if(|lay| far(*lay, LEFT)) {
+            return Look::Left(lay);
+        }
+        // Two looks alone may be as far from the top of a bounce, before it and after it
+        if self.looks >= 2 && now - self.since >= REST {
+            Look::Rests
+        } else {
+            Look::Moves
+        }
+    }
+}
+
+/// Whether a ball may have lain on one that's gone: it touched that one, from above.
+fn lay_on(ball: Vec3, gone: Vec3, width: f32) -> bool {
+    let d = ball.sub(gone);
+    d.y > 0.2 * width && d.sqr_len() < (1.15 * width) * (1.15 * width)
+}
+
+/// Whether the player walks into a ball with the next steps. `eye` is where they look from.
+fn in_the_way(ball: Vec3, eye: Vec3) -> bool {
+    let d = ball.sub(eye);
+    d.x * d.x + d.z * d.z < REACH * REACH && d.y > -2.2 && d.y < 0.5
+}
+
 #[derive(Default)]
 struct Balls {
     waiting: VecDeque<Batch>,
     // The part of a ball due by the last frame of a rain, and when that was in game time
     due: f32,
     last: f32,
-    // The ones lying around, the oldest first
-    fallen: VecDeque<Pin>,
-    // The next of them to look at
+    // The ones that fell and weren't picked up, as many as fall (the user's call)
+    loose: Vec<Loose>,
+    frozen: Vec<Frozen>,
+    // The next frozen one to look at
     next: usize,
-    // How many made room for others: the player has all of them to pick up
-    owed: i32,
+    // Where the player looked from when the balls in their way last thawed
+    eye: Vec3,
     cleaning: VecDeque<Cleaning>,
     // The BallService all that is for, compared only: a new shift has another
     service: usize,
@@ -95,27 +198,32 @@ impl Balls {
         balls
     }
 
+    /// One of the first ones waiting fell.
+    fn fell(&mut self) {
+        if let Some(batch) = self.waiting.front_mut() {
+            batch.left -= 1;
+            if batch.left == 0 {
+                self.waiting.pop_front();
+            }
+        }
+    }
+
     fn left(&self) -> i32 {
         self.waiting.iter().map(|b| b.left).sum()
     }
 
-    fn idle(&self) -> bool {
-        self.waiting.is_empty() && self.cleaning.is_empty() && self.fallen.is_empty() && self.owed == 0
+    fn lying(&self) -> usize {
+        self.loose.len() + self.frozen.len()
     }
 
-    /// Has the ones that made room fall again, a wave at a time: once the player picked up half of what may lie around.
-    fn again(&mut self) {
-        let lying = self.fallen.len() as i32;
-        let left = self.owed.min(MOST - lying);
-        if left > 0 && lying <= MOST / 2 && self.waiting.is_empty() {
-            self.owed -= left;
-            self.waiting.push_back(Batch { rain: &RAINS[0], left });
-        }
+    fn idle(&self) -> bool {
+        self.waiting.is_empty() && self.cleaning.is_empty() && self.lying() == 0
     }
 
     /// Lets go of all of them, for another shift.
     fn reset(&mut self, service: Obj) {
-        self.fallen.drain(..).for_each(Pin::free);
+        self.loose.drain(..).for_each(|one| one.mine.ball.free());
+        self.frozen.drain(..).for_each(|one| one.mine.ball.free());
         *self = Balls { service: service as usize, ..Balls::default() };
     }
 }
@@ -182,8 +290,7 @@ pub fn rain(rain: &'static Rain, amount: i32) -> Done {
 
 /// How many of an event's balls fall, with so many still waiting to. None while there's no room for them.
 fn taken(waiting: i32, amount: i32, burst: bool) -> Option<i32> {
-    // More of a burst than may lie around would be gone before it lands
-    let amount = amount.min(if burst { MOST } else { LONGEST });
+    let amount = amount.min(if burst { BURST } else { LONGEST });
     (waiting == 0 || waiting + amount <= LONGEST).then_some(amount)
 }
 
@@ -192,7 +299,7 @@ fn taken(waiting: i32, amount: i32, burst: bool) -> Option<i32> {
 pub fn running() -> Vec<(&'static str, Left)> {
     BALLS.with_borrow(|balls| {
         let dirty = |around| balls.cleaning.iter().filter(|c| c.around == around).map(|c| c.left).sum();
-        let left = balls.left() + balls.fallen.len() as i32 + balls.owed;
+        let left = balls.left() + balls.lying() as i32;
         let all = [(COUNTER, left), ("clean_balls", dirty(false)), ("clean_balls_around", dirty(true))];
         all.map(|(id, left)| (id, Left::Count(left.into()))).to_vec()
     })
@@ -201,7 +308,7 @@ pub fn running() -> Vec<(&'static str, Left)> {
 /// Drops what's still to fall or to be cleaned.
 pub fn stop() {
     BALLS.with_borrow_mut(|balls| {
-        let dropped = balls.left() + std::mem::take(&mut balls.owed);
+        let dropped = balls.left();
         if dropped > 0 {
             log!("Stopped the rain, {dropped} balls short.");
         }
@@ -210,20 +317,118 @@ pub fn stop() {
     });
 }
 
-/// Forgets the balls that were picked up or went into a pit, some on each frame.
-fn forget_collected() -> Result<(), String> {
-    let loose = method!("TwoPixels.Ball", "Ball", "get_IsLoose", 0)?;
+fn body(ball: Obj) -> Result<Obj, String> {
+    Ok(field!("TwoPixels.Ball", "Ball", "_rigidbody")?.get(ball))
+}
+
+fn position(body: Obj) -> Result<Vec3, String> {
+    unbox(method!("UnityEngine", "Rigidbody", "get_position", 0)?.call(body, &mut [])?)
+}
+
+fn set_frozen(body: Obj, mut frozen: bool) -> Result<(), String> {
+    method!("UnityEngine", "Rigidbody", "set_isKinematic", 1)?.call(body, &mut [arg(&mut frozen)])?;
+    Ok(())
+}
+
+// Where a tool or a robot moves balls right now (BallService.ToolZone)
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Zone {
+    center: Vec3,
+    sqr_radius: f32,
+    until: f32,
+}
+
+/// The game wakes its own resting balls there: the broom pushes them and the vacuums pull them.
+fn tool_zones(service: Obj) -> Result<Vec<Zone>, String> {
+    let list: Obj = field!("TwoPixels.Ball", "BallService", "_liveToolZones")?.get(service);
+    if list.is_null() {
+        return Ok(Vec::new());
+    }
+    let class = Class::of(list);
+    let items: Obj = class.field("_items")?.get(list);
+    let size: i32 = class.field("_size")?.get(list);
+    Ok((0..size as usize).map(|i| unsafe { *array_items::<Zone>(items).add(i) }).collect())
+}
+
+/// Freezes the balls that came to rest, and thaws the ones that lay on a ball that's gone, are in the player's way or where
+/// a tool works. Forgets those that were picked up or went into a pit.
+fn settle(service: Obj, eye: Option<Vec3>) -> Result<(), String> {
+    let now = unity::time()?;
+    let width = 2.0 * field!("TwoPixels.Ball", "BallService", "_ballRadius")?.get::<f32>(service);
+    // Skipped if a game update took them away
+    let zones = tool_zones(service).unwrap_or_default();
+    let worked_on = |at: Vec3| zones.iter().any(|zone| at.sub(zone.center).sqr_len() < zone.sqr_radius);
     BALLS.with_borrow_mut(|balls| {
-        for _ in 0..LOOKS.min(balls.fallen.len()) {
-            if balls.next >= balls.fallen.len() {
+        // The places others may have lain on
+        let mut gone = Vec::new();
+        let mut i = 0;
+        while let Some(one) = balls.loose.get_mut(i) {
+            let Some(body) = one.mine.body()? else {
+                let one = balls.loose.swap_remove(i);
+                gone.extend(one.spot.lay);
+                one.mine.ball.free();
+                continue;
+            };
+            let at = position(body)?;
+            match one.spot.look(at, now) {
+                Look::Moves => i += 1,
+                Look::Left(at) => {
+                    gone.push(at);
+                    i += 1;
+                }
+                Look::Rests if worked_on(at) => i += 1,
+                Look::Rests => {
+                    set_frozen(body, true)?;
+                    let Loose { mine, spot } = balls.loose.swap_remove(i);
+                    balls.frozen.push(Frozen { mine, at: spot.at });
+                }
+            }
+        }
+        for _ in 0..balls.frozen.len().div_ceil(ROUND) {
+            if balls.next >= balls.frozen.len() {
                 balls.next = 0;
             }
-            let Some(ball) = balls.fallen.get(balls.next).map(Pin::get) else { break };
-            if unity::alive(ball) && unbox_bool(loose.call(ball, &mut [])?)? {
+            let Some(one) = balls.frozen.get(balls.next) else { break };
+            let body = one.mine.body()?;
+            let moved = match body {
+                Some(body) => position(body)?.sub(one.at).sqr_len() > STILL * STILL,
+                None => true,
+            };
+            if !moved {
                 balls.next += 1;
-            } else if let Some(gone) = balls.fallen.remove(balls.next) {
-                gone.free();
+                continue;
             }
+            let Frozen { mine, at } = balls.frozen.swap_remove(balls.next);
+            gone.push(at);
+            match body {
+                // By the game, like out of a pit that's full, which takes it to move by itself
+                Some(body) => {
+                    set_frozen(body, false)?;
+                    balls.loose.push(Loose { mine, spot: Spot::default() });
+                }
+                None => mine.ball.free(),
+            }
+        }
+
+        let eye = eye.filter(|eye| eye.sub(balls.eye).sqr_len() > STEP * STEP);
+        balls.eye = eye.unwrap_or(balls.eye);
+        let thaws = |at: Vec3| {
+            eye.is_some_and(|eye| in_the_way(at, eye))
+                || gone.iter().any(|gone| lay_on(at, *gone, width))
+                || worked_on(at)
+        };
+        let mut i = 0;
+        while let Some(at) = balls.frozen.get(i).map(|one| one.at) {
+            if !thaws(at) {
+                i += 1;
+                continue;
+            }
+            if let Some(body) = balls.frozen[i].mine.body()? {
+                set_frozen(body, false)?;
+            }
+            let mine = balls.frozen.swap_remove(i).mine;
+            balls.loose.push(Loose { mine, spot: Spot { at, since: now, looks: 0, lay: Some(at) } });
         }
         Ok(())
     })
@@ -251,20 +456,19 @@ pub fn tick() -> Result<(), String> {
         BALLS.with_borrow_mut(|balls| balls.reset(service));
         return Ok(());
     }
-    forget_collected()?;
-    BALLS.with_borrow_mut(Balls::again);
-    if BALLS.with_borrow(|balls| balls.waiting.is_empty() && balls.cleaning.is_empty() && balls.owed == 0) {
-        return Ok(());
+    let eye = unity::camera_transform()?;
+    if BALLS.with_borrow(|balls| !balls.waiting.is_empty() || !balls.cleaning.is_empty()) {
+        if dying() {
+            stop();
+        } else if let Some(eye) = eye {
+            drop_and_clean(service, unity::position(eye)?, unity::forward(eye)?);
+        }
     }
-    if dying() {
-        stop();
-        return Ok(());
-    }
-    let Some(eye) = unity::camera_transform()? else {
-        return Ok(());
-    };
-    let (eye, forward) = (unity::position(eye)?, unity::forward(eye)?);
-    // Dropping the rest logs each failure once, instead of failing again every frame
+    settle(service, eye.map(unity::position).transpose()?)
+}
+
+/// Dropping the rest logs each failure once, instead of failing again every frame.
+fn drop_and_clean(service: Obj, eye: Vec3, forward: Vec3) {
     if let Err(e) = drop_some(service, eye, forward) {
         log!("Balls stopped: {e}");
         stop();
@@ -273,7 +477,6 @@ pub fn tick() -> Result<(), String> {
         log!("Cleaning stopped: {e}");
         BALLS.with_borrow_mut(|balls| balls.cleaning.clear());
     }
-    Ok(())
 }
 
 /// This frame's balls, of the first rains or burst waiting.
@@ -287,23 +490,18 @@ fn drop_some(service: Obj, eye: Vec3, forward: Vec3) -> Result<(), String> {
         let next = BALLS.with_borrow(|balls| balls.waiting.front().map(|b| (b.rain, b.left.min(budget))));
         let Some((rain, count)) = next else { break };
         for _ in 0..count {
-            let ball = spawn(service, eye, forward, rain)?;
-            keep(service, ball)?;
+            // No room there now: the rest waits
+            let Some(ball) = spawn(service, eye, forward, rain)? else { return Ok(()) };
+            keep(ball)?;
+            BALLS.with_borrow_mut(|balls| balls.fell());
         }
         budget -= count;
-        BALLS.with_borrow_mut(|balls| {
-            let batch = balls.waiting.front_mut().unwrap();
-            batch.left -= count;
-            if batch.left == 0 {
-                balls.waiting.pop_front();
-            }
-        });
     }
     Ok(())
 }
 
-/// One more ball of ours. The oldest goes when that's one too many.
-fn keep(service: Obj, ball: Obj) -> Result<(), String> {
+/// One more ball of ours.
+fn keep(ball: Obj) -> Result<(), String> {
     if !unity::alive(ball) {
         return Ok(());
     }
@@ -312,41 +510,26 @@ fn keep(service: Obj, ball: Obj) -> Result<(), String> {
     let renderer = method!("TwoPixels.Ball", "Ball", "get_MeshRenderer", 0)?.call(ball, &mut [])?;
     let mut off = 0i32;
     method!("UnityEngine", "Renderer", "set_shadowCastingMode", 1)?.call(renderer, &mut [arg(&mut off)])?;
-    let oldest = BALLS.with_borrow_mut(|balls| {
-        balls.fallen.push_back(Pin::new(ball));
-        if balls.fallen.len() > MOST as usize {
-            balls.fallen.pop_front()
-        } else {
-            None
-        }
-    });
-    if let Some(pin) = oldest {
-        let oldest = pin.get();
-        pin.free();
-        // Collected since, it's gone or one of the game's own again
-        if unity::alive(oldest)
-            && unbox_bool(method!("TwoPixels.Ball", "Ball", "get_IsLoose", 0)?.call(oldest, &mut [])?)?
-        {
-            method!("TwoPixels.Ball", "BallService", "DespawnLooseBall", 1)?.call(service, &mut [oldest])?;
-            BALLS.with_borrow_mut(|balls| balls.owed += 1);
-        }
-    }
+    let one = Loose { mine: Mine::new(ball)?, spot: Spot::default() };
+    BALLS.with_borrow_mut(|balls| balls.loose.push(one));
     Ok(())
 }
 
-fn spawn(service: Obj, eye: Vec3, forward: Vec3, rain: &Rain) -> Result<Obj, String> {
+/// None while there's no room for it.
+fn spawn(service: Obj, eye: Vec3, forward: Vec3, rain: &Rain) -> Result<Option<Obj>, String> {
     let mut velocity = Vec3::default();
-    let mut position = match rain.place {
+    let spot = match rain.place {
         Place::Burst => {
             // From chest height, outward and up, each from a slightly different spot so they don't collide at once
             let yaw = unity::range(0.0, 360.0).to_radians();
             let outward = Vec3::new(yaw.sin(), 0.0, yaw.cos());
             velocity = outward.scale(unity::range(4.0, 8.0)).add(UP.scale(unity::range(2.0, 5.0)));
-            eye.add(forward.flat().scale(0.8)).add(UP.scale(-0.4)).add(unity::inside_unit_sphere().scale(0.3))
+            Some(eye.add(forward.flat().scale(0.8)).add(UP.scale(-0.4)).add(unity::inside_unit_sphere().scale(0.3)))
         }
-        Place::InView => drop_point(eye, eye.add(forward.flat().scale(2.5)), 2.5, true)?,
-        Place::Around => drop_point(eye, eye, 25.0, false)?,
+        Place::InView => lowest(eye, eye.add(forward.flat().scale(2.5)))?,
+        Place::Around => anywhere(eye)?,
     };
+    let Some(mut position) = spot else { return Ok(None) };
 
     let loose = |position: &mut Vec3, velocity: &mut Vec3| -> Result<Obj, String> {
         let mut scale = 1.0f32;
@@ -370,23 +553,50 @@ fn spawn(service: Obj, eye: Vec3, forward: Vec3, rain: &Rain) -> Result<Obj, Str
         }
         Kind::Plain => loose(&mut position, &mut velocity),
     }
+    .map(Some)
 }
 
-/// A point within `radius` of `center`, just under the ceiling there, so the ball falls in the room
-/// instead of onto its roof. With `same_room`, a point past a wall is pulled back to the player's side.
-fn drop_point(eye: Vec3, center: Vec3, radius: f32, same_room: bool) -> Result<Vec3, String> {
-    let (ox, oz) = unity::inside_unit_circle();
-    let mut point = Vec3::new(center.x + ox * radius, eye.y, center.z + oz * radius);
-    if same_room {
+/// Where a ball of a rain in view falls from: where they lie lowest of a few spots around the rain's middle, in the
+/// player's room.
+fn lowest(eye: Vec3, middle: Vec3) -> Result<Option<Vec3>, String> {
+    let mut best: Option<(Vec3, f32)> = None;
+    for _ in 0..SPOTS {
+        let (far, yaw) = (unity::range(0.0, WIDE), unity::range(0.0, 360.0).to_radians());
+        let mut point = middle.add(Vec3::new(yaw.sin(), 0.0, yaw.cos()).scale(far));
+        // Past a wall, it's pulled back to the player's side
         if let Some(wall) = unity::linecast(eye, point)? {
             point = wall.sub(point.sub(eye).normalized().scale(0.4));
         }
+        let Some((from, high)) = drop_from(point)?.filter(|(_, high)| eye.y - high >= ROOM) else { continue };
+        let high = high + SLOPE * point.sub(middle).sqr_len().sqrt();
+        if best.is_none_or(|(_, lowest)| high < lowest) {
+            best = Some((from, high));
+        }
     }
+    Ok(best.map(|(from, _)| from))
+}
+
+/// Where a ball of a rain all around falls from: the first of a few spots with room for it.
+fn anywhere(eye: Vec3) -> Result<Option<Vec3>, String> {
+    for _ in 0..SPOTS {
+        let (x, z) = unity::inside_unit_circle();
+        if let Some((from, _)) = drop_from(eye.add(Vec3::new(x * 25.0, 0.0, z * 25.0)))? {
+            return Ok(Some(from));
+        }
+    }
+    Ok(None)
+}
+
+/// Just under the ceiling over a point, so the ball falls in the room instead of onto its roof, and how high it lands.
+/// None when there's no room between them.
+fn drop_from(point: Vec3) -> Result<Option<(Vec3, f32)>, String> {
     let top = match unity::raycast(point, UP, 6.0)? {
         Some(ceiling) => ceiling.y - 0.3,
         None => point.y + 2.5,
     };
-    Ok(Vec3::new(point.x, top.max(point.y + 0.3), point.z))
+    let from = Vec3::new(point.x, top.max(point.y + 0.3), point.z);
+    let lands = unity::raycast_solid(from, UP.scale(-1.0), 20.0)?.map_or(from.y - 20.0, |on| on.y);
+    Ok((from.y - lands >= ROOM).then_some((from, lands)))
 }
 
 pub fn clean(amount: i32, around: bool) -> Done {
@@ -433,7 +643,7 @@ fn new_list(method: Method, index: u32) -> Result<Obj, String> {
 
 /// A list's Count and its indexer, for reading it.
 fn list_reader(list: Obj) -> Result<impl Fn(i32) -> Result<Obj, String>, String> {
-    let class = tokio_mod_core::runtime::Class::of(list);
+    let class = Class::of(list);
     let item = class.method("get_Item", 1, &[])?;
     let count: i32 = unbox(class.method("get_Count", 0, &[])?.call(list, &mut [])?)?;
     Ok(move |mut index: i32| {
@@ -529,7 +739,7 @@ mod tests {
     fn an_event_never_brings_more_balls_than_the_game_takes() {
         assert_eq!(taken(0, 50, false), Some(50));
         assert_eq!(taken(0, 1_800_000, false), Some(LONGEST));
-        assert_eq!(taken(0, 1_800_000, true), Some(MOST));
+        assert_eq!(taken(0, 1_800_000, true), Some(BURST));
         // The next ones join while they fit, and wait in Tokio when they don't
         assert_eq!(taken(LONGEST - 50, 50, false), Some(50));
         assert_eq!(taken(LONGEST - 49, 50, false), None);
@@ -537,19 +747,58 @@ mod tests {
     }
 
     #[test]
-    fn the_balls_that_made_room_fall_again_in_waves() {
-        let mut balls = Balls { owed: 1_800, ..Balls::default() };
-        balls.again();
-        assert_eq!((balls.left(), balls.owed), (MOST, 800));
-        // Only once those fell
-        balls.again();
-        assert_eq!((balls.left(), balls.owed), (MOST, 800));
-        balls.waiting.clear();
-        balls.again();
-        assert_eq!((balls.left(), balls.owed), (800, 0));
-        balls.waiting.clear();
-        balls.again();
-        assert!(balls.idle());
+    fn a_ball_rests_once_it_lies_still_and_not_at_the_top_of_a_bounce() {
+        for fps in [5, 15, 60, 144] {
+            let mut ball = Spot::default();
+            let mut rests = |height: &dyn Fn(f32) -> f32, from: f32, to: f32| {
+                let frames = (from * fps as f32) as i32 + 1..=(to * fps as f32) as i32;
+                frames
+                    .map(|n| n as f32 / fps as f32)
+                    .find(|t| ball.look(Vec3::new(3.0, 1.0 + height(*t), 2.0), 100.0 + t) == Look::Rests)
+            };
+            // Half a second up and down, again and again: at the top it hardly moves for a moment
+            let bounce = |t: f32| 4.9 * (t % 0.5) * (0.5 - t % 0.5);
+            assert_eq!(rests(&bounce, 0.0, 10.0), None, "bouncing at {fps} fps");
+            let rested = rests(&|_| 0.0, 10.0, 12.0).expect("it lies still");
+            assert!((10.2..10.2 + 3.5 / fps as f32).contains(&rested), "rested at {rested} s at {fps} fps");
+        }
+    }
+
+    #[test]
+    fn a_ball_that_lay_somewhere_tells_when_it_leaves() {
+        let at = |x: f32| Vec3::new(1.0 + x, 0.1, 1.0);
+        let mut ball = Spot::default();
+        // Passing through isn't lying there
+        assert_eq!(ball.look(at(0.0), 5.0), Look::Moves);
+        assert_eq!(ball.look(at(0.1), 5.05), Look::Moves);
+        assert_eq!(ball.look(at(0.0), 5.1), Look::Moves);
+        assert_eq!(ball.look(at(0.0), 5.15), Look::Moves);
+        // Neither is a nudge leaving, and two of them are
+        assert_eq!(ball.look(at(0.03), 5.2), Look::Moves);
+        assert_eq!(ball.look(at(0.06), 5.25), Look::Left(at(0.0)));
+        assert_eq!(ball.look(at(0.2), 5.3), Look::Moves);
+        // One that just thawed tells right away, and doesn't rest at once
+        let mut thawed = Spot { at: at(0.0), since: 7.0, looks: 0, lay: Some(at(0.0)) };
+        assert_eq!(thawed.look(at(0.0), 7.05), Look::Moves);
+        assert_eq!(thawed.look(at(0.06), 7.1), Look::Left(at(0.0)));
+        assert_eq!(thawed.look(at(0.2), 7.15), Look::Moves);
+    }
+
+    #[test]
+    fn only_what_lay_on_a_ball_moves_when_it_goes() {
+        let gone = Vec3::new(2.0, 0.3, 2.0);
+        let at = |x: f32, y: f32| lay_on(gone.add(Vec3::new(x, y, 0.0)), gone, 0.2);
+        assert!(at(0.0, 0.2) && at(0.1, 0.17) && at(0.18, 0.08), "on top and leaning on it");
+        assert!(!at(0.2, 0.0) && !at(0.0, -0.2) && !at(0.1, -0.17), "beside it and under it");
+        assert!(!at(0.0, 0.4) && !at(0.4, 0.1), "the ones that didn't touch it");
+    }
+
+    #[test]
+    fn the_player_walks_into_balls_from_their_feet_to_their_head() {
+        let eye = Vec3::new(5.0, 1.7, 5.0);
+        let at = |x: f32, y: f32| in_the_way(Vec3::new(5.0 + x, y, 5.0), eye);
+        assert!(at(0.0, 0.1) && at(0.8, 0.1) && at(0.5, 1.9));
+        assert!(!at(1.0, 0.1) && !at(0.0, 3.0) && !at(0.0, -3.0), "too far, a floor above, a floor below");
     }
 
     #[test]
