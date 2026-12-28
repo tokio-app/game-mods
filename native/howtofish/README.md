@@ -136,4 +136,4 @@ On 2026-12-27, version 1.1.3, playing alone on a PC without a graphics card, wit
 - All five islands, with a boss on the small first one and on the volcano's.
 - The release build with the real Tokio, which found the game's folder and the mod: a fish rain from two followers, a lent rifle, a boss, a wave that a pause ended, and a blackout.
 
-**Not checked:** that nothing bites during `no_bites`, other players in the game, as host or guest, and a controller. Of `<thing>_give` and `<thing>_lend`, only the pistol, the shotgun, the rifle, the bow, the rod and the beer ran.
+**Not checked:** other players in the game, as host or guest, and a controller. Of `<thing>_give` and `<thing>_lend`, only the pistol, the shotgun, the rifle, the bow, the rod and the beer ran.
