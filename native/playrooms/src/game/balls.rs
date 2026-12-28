@@ -69,6 +69,8 @@ const LEFT: f32 = 0.05;
 // How far the player goes until the balls in their way thaw again, and how far around them that is
 const STEP: f32 = 0.1;
 const REACH: f32 = 0.9;
+// This far under the player, a ball fell out of the map, where nobody can pick it up
+const LOST: f32 = 50.0;
 // In how many frames each frozen one is looked at once, for whether it was picked up or moved
 const ROUND: usize = 10;
 
@@ -371,6 +373,13 @@ fn settle(service: Obj, eye: Option<Vec3>) -> Result<(), String> {
                 continue;
             };
             let at = position(body)?;
+            if eye.is_some_and(|eye| at.y < eye.y - LOST) {
+                // It has no body then, so the next look forgets it
+                let despawn = method!("TwoPixels.Ball", "BallService", "DespawnLooseBall", 1)?;
+                despawn.call(service, &mut [one.mine.ball.get()])?;
+                i += 1;
+                continue;
+            }
             match one.spot.look(at, now) {
                 Look::Moves => i += 1,
                 Look::Left(at) => {
@@ -588,15 +597,15 @@ fn anywhere(eye: Vec3) -> Result<Option<Vec3>, String> {
 }
 
 /// Just under the ceiling over a point, so the ball falls in the room instead of onto its roof, and how high it lands.
-/// None when there's no room between them.
+/// None when there's no room between them, or nothing to land on: out of the map, it would fall for good.
 fn drop_from(point: Vec3) -> Result<Option<(Vec3, f32)>, String> {
     let top = match unity::raycast(point, UP, 6.0)? {
         Some(ceiling) => ceiling.y - 0.3,
         None => point.y + 2.5,
     };
     let from = Vec3::new(point.x, top.max(point.y + 0.3), point.z);
-    let lands = unity::raycast_solid(from, UP.scale(-1.0), 20.0)?.map_or(from.y - 20.0, |on| on.y);
-    Ok((from.y - lands >= ROOM).then_some((from, lands)))
+    let lands = unity::raycast_solid(from, UP.scale(-1.0), 20.0)?.filter(|on| from.y - on.y >= ROOM);
+    Ok(lands.map(|on| (from, on.y)))
 }
 
 pub fn clean(amount: i32, around: bool) -> Done {

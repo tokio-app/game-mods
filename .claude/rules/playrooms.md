@@ -27,6 +27,7 @@ Playrooms (Steam 5037510; Unity 6000.6, IL2CPP) ticks on `TwoPixels.DayTime.DayT
 - Only a ball that leaves its place by 5 cm wakes what lay on it, and only what lay on top. With 1 cm, or with the ones beside it, the whole pile woke itself, one ball after the other: they're pressed into each other by up to 3 cm.
 - **A picked-up ball is known by its body:** the game destroys the `Rigidbody` when a ball goes back to its pool, and makes a new one when it's used again, so a frozen one never comes back frozen. `IsLoose` stays true in the pool.
 - Frozen balls don't roll apart, so where they fall makes the pile: each goes to the lowest of 4 spots (`lowest`). Always around the same middle, 10,000 made a hill over the player's head. The rain waits when they'd lie less than half a metre under the player's eyes.
+- A rain all around needs a floor under each spot: 4 in 10 fell out of the map, which nobody noticed while the oldest made room. The few that roll out later go once they're 50 m under the player (`LOST`).
 - What lying ones cost is drawing them, about 1 µs a frame each in view, and 8 to 14 KB of memory. The game draws its own together; handing it ours (`RegisterInstanceBatch`) would be the next step for tens of thousands.
 - They cast no shadow (`keep`): they start right under the ceiling's lamps, so the light on every ball below flickered for as long as others fell.
 - A death ends a rain, and one sent during it waits (`busy`): the streamer whose rain never ended tried dying first. The ones that fell stay after the respawn.
