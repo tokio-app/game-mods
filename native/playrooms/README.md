@@ -16,17 +16,18 @@ Amounts go from 1 to 100,000,000 where the tables give no limit.
 
 ### Balls
 
-| Action                       | Amount           | What it does                                                       |
-| ---------------------------- | ---------------- | ------------------------------------------------------------------ |
-| `rain_balls`, `rain_rainbow` | balls, to 10,000 | Plain or rainbow balls rain in view                                |
-| `rain_golden`                | balls, to 10,000 | Golden balls rain in view, only in the holiday event               |
-| `rain_balls_around`          | balls, to 10,000 | Balls rain anywhere within 25 m                                    |
-| `ball_burst`                 | balls, to 1,000  | Balls burst out from the player at once, before the rest of a rain |
-| `clean_balls`                | balls            | Takes balls within 15 m into the pits, 50 a frame                  |
-| `clean_balls_around`         | balls            | The same at up to 5 random spots within 150 m, 30 m around each    |
+| Action                       | Amount            | What it does                                                       |
+| ---------------------------- | ----------------- | ------------------------------------------------------------------ |
+| `rain_balls`, `rain_rainbow` | balls, to 200,000 | Plain or rainbow balls rain in view                                |
+| `rain_golden`                | balls, to 200,000 | Golden balls rain in view, only in the holiday event               |
+| `rain_balls_around`          | balls, to 200,000 | Balls rain anywhere within 25 m                                    |
+| `ball_burst`                 | balls, to 1,000   | Balls burst out from the player at once, before the rest of a rain |
+| `clean_balls`                | balls             | Takes balls within 15 m into the pits, 50 a frame                  |
+| `clean_balls_around`         | balls             | The same at up to 5 random spots within 150 m, 30 m around each    |
 
-- Rains fall at 200 balls a second. One that would leave more than 10,000 still to fall answers `busy`.
-- At most 1,000 of these balls lie around. The oldest make room for new ones, and fall again once the player picked up half, until all that viewers sent were collected.
+- Rains fall at 200 balls a second. One that would leave more than 200,000 still to fall answers `busy`.
+- Every ball that fell stays until it's picked up, with no limit. One that came to rest is frozen, so the next ones don't wake the whole pile. It moves again when the player walks into it, a tool works there, or what it lay on is gone.
+- In view, each ball falls where they lie lowest, within 8 m of the rain's middle. Up to half a metre under the player's eyes, that is: then the rest waits until there's room.
 - Rains, bursts and cleanings answer `ok` once queued. What's still queued is dropped when the shift ends, the player dies, Tokio sends `stop` or the connection ends.
 - Cleaned balls count for the player. With every pit full, they just go.
 
@@ -91,19 +92,20 @@ These run only in a run of the game's holiday event, and answer `not_now` otherw
 
 ## On the screen
 
-The balls still to pick up are one number at the top, like "1,497 Balls": those still to fall, lying around, waiting to fall again and waiting in Tokio. One that rolls into a pit counts as picked up.
+The balls still to pick up are one number at the top, like "1,497 Balls": those still to fall, lying around and waiting in Tokio. One that rolls into a pit counts as picked up.
 
 ## Checked in the game
 
-From 2026-12-19 to 2026-12-27, in a shift:
+From 2026-12-19 to 2026-12-28, in a shift:
 
 - Every action answered `ok`, and the holiday event's answered `not_now` outside the event.
 - Three jumpscares sent at once played one after another. The screen and the controls came back after each.
 - `creature_kill` ran the game's real death.
 - With the real Tokio, a rain of 10,000 balls ended at once on a pause, when its action was turned off, when Tokio closed and when the player died. One sent while the player was dying fell after the respawn.
-- A rain of 1.8 million and a burst during it left 1,000 balls lying around. 5,000 balls were cleaned without a freeze.
+- Rains of 6,000 to 10,000 balls fell at 17 to 22 frames a second (Intel graphics, 22 to 25 without any). Before balls froze, it was 4.4 at 10,000. 21,000 lying in view ran at 16, 41,000 at 12 and 101,000 at 7.
+- A rain of 60,000 filled the room to the chest and waited, with 17,000 lying there. The player walked through them and picked some up. In other piles they swept a lane with the broom and pulled balls in with the hand vacuum, and 3,000 were cleaned. No ball was left hanging in the air.
 - The number at the top followed rains, cleaning and picking up by hand. Everything on the screen hides in the pause menu, and a message from the pause shows after it.
 - The four tools, none of them bought, worked with the game's own keys, models and tool bar, and the game still had none as bought. Tools were confiscated while in use and came back, and the jam, the bare hands and the random tool each did their part.
-- The mod takes 0.6 ms a frame while it rains and 0.1 ms with 1,000 balls lying around. With no events, the game drew the same frames (15.3 a second by day) and reserved the same memory as without the mod.
+- The mod takes 1.6 ms a frame while it rains and 0.5 ms with 5,000 balls lying around. With no events, the game drew the same frames (15.3 a second by day) and reserved the same memory as without the mod.
 
-**Not checked:** the holiday event's effects during the event, that the foods' boosts end on time, each action through Tokio's **Test**, a rain and the viewer effects across a change of shift, a kill sent during a death, a load between shifts longer than 60 s, and after a jumpscare at night, the rest of that night and the creature's own scares.
+**Not checked:** the holiday event's effects during the event, golden balls freezing, robots in a frozen pile, frozen balls in water, that the foods' boosts end on time, each action through Tokio's **Test**, a rain and the viewer effects across a change of shift, a kill sent during a death, a load between shifts longer than 60 s, and after a jumpscare at night, the rest of that night and the creature's own scares.
