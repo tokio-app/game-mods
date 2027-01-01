@@ -151,7 +151,7 @@ The mods are MIT. Treat license compliance as part of every change.
 
 ## Website
 
-Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) has a page for each game, in English and Spanish. Update it when a game's install, actions or settings change, or a game is added (the `sync-docs` skill says where).
+Tokio's website (`https://tokio.ialfaro.com`, repo `tokio-app/website`, locally `../tokio-web`) has a page for each game, in English, Spanish and Portuguese. Update it when a game's install, actions or settings change, or a game is added (the `sync-docs` skill says where).
 
 ## Other repos
 

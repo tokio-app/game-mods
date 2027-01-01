@@ -41,11 +41,11 @@ Build them one by one with the `live-check` skill. An action joins the catalog, 
 
 ## 5. Tokio's side (`../tokio`)
 
-Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as the template: `MOD_GAMES`, `MOD_ACTIONS` (units, `max`, `holiday`), `MOD_DOCS_URLS` (its page on the website), the locale names in English and Spanish, its `GameArt` (Tokio's own drawing, not the game's logo), its `MOD_TARGETS` entry in `src/main/services/games/install.ts` (Steam app id and exe), and the tests that list the games. Its `AGENTS.md` decides who does what there.
+Follow its `.claude/rules/mods.md` ("A new game") and the Playrooms commits as the template: `MOD_GAMES`, `MOD_ACTIONS` (units, `max`, `holiday`), `MOD_DOCS_URLS` (its page on the website), the locale names in every language Tokio has, its `GameArt` (Tokio's own drawing, not the game's logo), its `MOD_TARGETS` entry in `src/main/services/games/install.ts` (Steam app id and exe), and the tests that list the games. Its `AGENTS.md` decides who does what there.
 
 ## 6. The website and the release
 
-- The website gets the game's own page in English and Spanish, like the other games' (its `.claude/rules/games-pages.md` lists what a new one takes).
+- The website gets the game's own page in every language it has, like the other games' (its `.claude/rules/games-pages.md` lists what a new one takes).
 - The first release only when the user asks (the `release` skill). Tokio's install and update find it in the catalog from then on.
 
 ## Done when
