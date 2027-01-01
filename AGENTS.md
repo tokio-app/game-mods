@@ -41,8 +41,8 @@ Set `DOTNET_CLI_TELEMETRY_OPTOUT=1` and `DOTNET_NOLOGO=1` for every `dotnet` com
 
 ## Agent models
 
-- **Planning:** Opus 5.5 at high effort. Be 90–95% confident in the plan before implementing or handing off; otherwise keep reading code or ask the user.
-- **Implementation subagents:** Opus 5.5 at high effort for the mods' code, native or Minecraft: a mistake there crashes or corrupts the game. Sonnet 5.5 at high effort for well-scoped changes that follow existing patterns elsewhere (docs, scripts, CI).
+- **Planning:** Opus 5.6 at high effort. Be 90–95% confident in the plan before implementing or handing off; otherwise keep reading code or ask the user.
+- **Implementation subagents:** Opus 5.6 at high effort for the mods' code, native or Minecraft: a mistake there crashes or corrupts the game. Sonnet 5.6 at high effort for well-scoped changes that follow existing patterns elsewhere (docs, scripts, CI).
 
 ## Layout
 
